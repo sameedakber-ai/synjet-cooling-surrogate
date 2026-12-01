@@ -28,7 +28,7 @@ formation:
   K: 1.0                     # 2D formation constant: jet forms if Re / S^2 > K (Holman et al. 2005)
 
 mesh:
-  production: medium
+  production: coarse
   levels:                    # cells across the slot width; all other sizes scale with it
     coarse: {n_slot: 12}
     medium: {n_slot: 18}
@@ -61,6 +61,9 @@ periodic:
   average_last: 5            # cycles averaged for the outputs
   n_phase: 32                # phase-resolved snapshots over one cycle
   snapshot_writes_per_cycle: 32
+  stationary_max_cycles: 30  # cap; runs not periodic by then are treated as stationary
+  stationary_average: 15     # cycles averaged for aperiodic runs
+  drift_z_max: 2.5           # largest |half-window drift| / its standard error
 
 openfoam:
   bashrc: /opt/openfoam12/etc/bashrc
@@ -81,7 +84,7 @@ channel:                     # E0 thermal check: laminar flow between isothermal
 
 verification:
   mid_point: [316.2, 17.5, 7.0]          # (Re, L0/d, H/d) for the mesh and time-step study
-  mesh_levels: [coarse, medium, fine]
+  mesh_levels: [coarse, medium]          # fine level not run (docs/DECISIONS.md)
   time_levels: [co05, co025]
   corner_re: [100.0, 1000.0]
   corner_l0: [5.0, 30.0]
@@ -95,8 +98,8 @@ snapshots:                   # representative runs for phase-resolved fields and
   labels: [low Re, mid Re, high Re]
 
 design:
-  n_train: 40
-  n_holdout: 12
+  n_train: 32                # downscaled from 40 (docs/DECISIONS.md)
+  n_holdout: 10              # downscaled from 12
   seed_train: 11
   seed_holdout: 23
   n_add: 8                   # points added at maximum predictive variance if a gate fails

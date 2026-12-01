@@ -109,6 +109,9 @@ class PeriodicConfig:
     average_last: int
     n_phase: int
     snapshot_writes_per_cycle: int
+    stationary_max_cycles: int
+    stationary_average: int
+    drift_z_max: float
 
 
 @dataclass(frozen=True)
@@ -352,6 +355,10 @@ def validate(cfg: Config) -> None:
         errors.append("periodic: need 2 <= min_cycles <= max_cycles")
     if not 1 <= pc.average_last <= pc.min_cycles:
         errors.append("periodic: need 1 <= average_last <= min_cycles")
+    if not pc.min_cycles <= pc.stationary_max_cycles <= pc.max_cycles:
+        errors.append("periodic: need min_cycles <= stationary_max_cycles <= max_cycles")
+    if not 4 <= pc.stationary_average < pc.stationary_max_cycles:
+        errors.append("periodic: need 4 <= stationary_average < stationary_max_cycles")
     if pc.n_consecutive < 1:
         errors.append("periodic.n_consecutive must be at least 1")
     g = cfg.geometry

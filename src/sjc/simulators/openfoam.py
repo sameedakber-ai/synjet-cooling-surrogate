@@ -51,6 +51,7 @@ from sjc.postprocess import (
     profile_on_grid,
     strip_nusselt,
     symmetry_index,
+    window_stats,
 )
 from sjc.simulators.base import SimResult
 
@@ -59,7 +60,7 @@ log = logging.getLogger(__name__)
 SEGMENT_LOG = "log.segment"
 SUMMARY_LOG = "log.summary"
 DONE_MARKER = "sjc_done.json"
-BACKEND_VERSION = 1  # bump when parsing or the run protocol changes
+BACKEND_VERSION = 2  # bump when parsing or the run protocol changes
 STRIP, SLOT, OPEN = "strip", "slotInlet", ("left", "right")
 
 
@@ -317,7 +318,7 @@ class SynJetSimulator:
         cycle_nu = np.zeros(0)
         converged = False
         n = 0
-        for n in range(1, pc.max_cycles + 1):
+        for n in range(1, pc.stationary_max_cycles + 1):
             self._set_control(run_dir, end=n * P)
             remaining = cfg.openfoam.timeout_s - (time.perf_counter() - t_start)
             if remaining <= 0:
@@ -391,7 +392,9 @@ class SynJetSimulator:
         cfg = self.cfg
         g, f, pc = cfg.geometry, cfg.fluid, cfg.periodic
         P = ctx["period"]
-        n_avg = min(pc.average_last, n_cycles)
+        # periodic runs: the last average_last cycles; otherwise the run reached the
+        # cycle cap and is treated as statistically stationary over a longer window
+        n_avg = min(pc.average_last if converged else pc.stationary_average, n_cycles)
         t0, t1 = (n_cycles - n_avg) * P, n_cycles * P
         pp = run_dir / "postProcessing"
         t_s, flux = _one(read_series(pp, "stripFlux", "surfaceFieldValue.dat"))
@@ -413,6 +416,32 @@ class SynJetSimulator:
             t0,
             t1,
         )
+        cyc_p = np.array(
+            [
+                actuation_power(
+                    t_c,
+                    _col(slot_conv, "sum(p)"),
+                    _col(slot_conv, "sum(magSqr(U))"),
+                    f.rho,
+                    g.depth,
+                    k * P,
+                    (k + 1) * P,
+                )
+                for k in range(n_cycles - n_avg, n_cycles)
+            ]
+        )
+        order = np.argsort(x_faces)
+        cyc_nu0 = np.array([np.interp(0.0, x_faces[order], pr[order]) for pr in profiles[-n_avg:]])
+        regime = "periodic" if converged else "aperiodic"
+        st = {
+            name: window_stats(v)
+            for name, v in (
+                ("Nu_avg", cycle_nu[-n_avg:]),
+                ("Nu_0", cyc_nu0),
+                ("P_hyd", cyc_p),
+            )
+        }
+        usable = converged or abs(st["Nu_avg"].drift_z) <= pc.drift_z_max
         slot_phi = _one(read_series(pp, "slotPhi", "surfaceFieldValue.dat"))
         mb = mass_balance(*slot_phi, t1 - P, t1)
         open_conv = read_series(pp, "openConv", "surfaceFieldValue.dat")
@@ -459,6 +488,15 @@ class SynJetSimulator:
             "period_s": P,
             "U0_m_per_s": ctx["U0"],
             "n_average_cycles": n_avg,
+            "regime": regime,
+            "periodic": converged,
+            "stationary_ok": usable,
+            **{f"{k}_cycle_sd_rel": v.sd / abs(v.mean) for k, v in st.items()},
+            **{f"{k}_se_rel": v.se / abs(v.mean) for k, v in st.items()},
+            **{f"{k}_drift_z": v.drift_z for k, v in st.items()},
+            "Nu_avg_rho1": st["Nu_avg"].rho1,
+            "cycle_P_hyd": cyc_p.tolist(),
+            "cycle_Nu_0": cyc_nu0.tolist(),
             "x_faces_d": x_faces.tolist(),
             "nu_faces": nu_faces.tolist(),
         }
@@ -469,7 +507,7 @@ class SynJetSimulator:
             P_star=power_star(P_hyd, f.rho, ctx["U0"], g.d),
             profile_x=grid,
             Nu_profile=Nu_profile,
-            converged=converged,
+            converged=usable,
             n_cycles=n_cycles,
             cycle_nu=cycle_nu,
             wall_time=wall,

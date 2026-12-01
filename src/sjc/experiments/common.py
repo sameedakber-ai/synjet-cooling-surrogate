@@ -144,6 +144,12 @@ def results_frame(results: list[SimResult | None], X: np.ndarray, split: str) ->
                 formation_ratio=e.get("formation_ratio", math.nan),
                 jet_forms=e.get("jet_forms", None),
                 symmetry_index=e.get("symmetry_index", math.nan),
+                regime=e.get("regime", ""),
+                Nu_avg_se_rel=e.get("Nu_avg_se_rel", math.nan),
+                Nu_avg_cycle_sd_rel=e.get("Nu_avg_cycle_sd_rel", math.nan),
+                Nu_0_se_rel=e.get("Nu_0_se_rel", math.nan),
+                P_hyd_se_rel=e.get("P_hyd_se_rel", math.nan),
+                Nu_avg_drift_z=e.get("Nu_avg_drift_z", math.nan),
                 n_cells=e.get("n_cells", 0),
                 key=r.key,
             )

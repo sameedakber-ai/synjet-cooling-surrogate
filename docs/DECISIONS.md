@@ -155,3 +155,60 @@ from it, is listed here with the reason. Entries are in the order they were made
 - **References.** "Rasmussen and Williams (2006)" is read as the book
   *Gaussian Processes for Machine Learning* (MIT Press); no synthetic-jet paper
   by these authors was found.
+
+## Frozen targets
+
+- The targets block of `configs/default.yaml` was fixed in commit `e84dca9`
+  (the values specified, unchanged since). The pipeline was committed in
+  `2d425e8` before any campaign run.
+
+## Run protocol: aperiodic flow (deviation, decided from E0 evidence, before the campaign)
+
+- **Observation.** The first E0 runs at the box centre (Re = 316.2, L0/d = 17.5,
+  H/d = 7) did not approach a periodic state. Their cycle-mean strip Nusselt
+  numbers are in `data/processed/exploration/aperiodic_mid_point.json`: on the
+  coarse mesh, 21 cycles between 5.6 and 8.8 with about 10% cycle-to-cycle
+  scatter and intermittent dips; on the medium mesh, swings of up to 26%
+  between successive cycles; at Co 0.25, swings of 1% to 8%. The strip heat
+  flux was 15% higher on one side than the other after 6 cycles: the jet
+  deflects and the deflection changes from cycle to cycle. Three short probes
+  on the coarse mesh (not part of the results) showed the same behaviour at
+  Re = 125 and Re = 1000 (H/d = 7), while Re = 316.2 at H/d = 2 became strictly
+  periodic (changes below 0.1% per cycle after 15 cycles). The aperiodicity
+  therefore covers most of the box and is not a high-Re effect only.
+- **Consequence.** With the specified criterion (1% over 3 consecutive cycles,
+  cap 60), most runs would reach the cap and be excluded, leaving too few runs
+  for the surrogates, at about 60 cycles each.
+- **Change.** The specified periodic test is kept and applied after every cycle
+  from cycle 15; runs that pass it stop and are averaged over the last 5
+  cycles, as specified (`regime = periodic`). Runs that have not passed it by
+  cycle 30 are treated as statistically stationary (`regime = aperiodic`): the
+  outputs are averaged over the last 15 cycles, and the cycle-to-cycle standard
+  deviation, the lag-1 autocorrelation and the standard error of the window
+  mean are reported for Nu_avg, Nu_0 and P_hyd. Such a run is excluded only if
+  the means of the two halves of its window differ by more than 2.5 standard
+  errors (drift). The cap of 30 cycles (instead of 60) and the 15-cycle window
+  are a compromise between the standard error (about 2% to 3% for a 10%
+  cycle-to-cycle scatter) and the budget.
+- **Interpretation for the surrogates.** The window-mean scatter of aperiodic
+  runs is genuine sampling noise; the GP white-noise term absorbs it, so the
+  fitted noise level measures it.
+- **Mesh study.** The E0 mesh and time-step differences are compared with the
+  standard errors of the window means; with a 2% to 3% standard error per run,
+  differences of the size of the 3% targets cannot be resolved. The gates are
+  still applied to the point estimates as specified.
+
+## Downscaling
+
+- Step 1 (coarsen the mesh): the campaign uses the coarse level (12 cells
+  across the slot), subject to the E0 comparison with the medium level.
+- Step 2 (Re upper bound 500) was not applied: the cost per cycle does not
+  depend on Re (steps per cycle scale with (L0/d) n_slot / Co), and the probe at
+  Re = 125 was aperiodic too, so a lower Re bound would not reduce the cost.
+- Step 3 applied: 32 training and 10 holdout runs instead of 40 and 12.
+- **Fine mesh not run.** The fine level (27 cells across the slot) costs about
+  6 minutes per cycle here (3 hours per run at 30 cycles). It is needed only if
+  the medium level were chosen; with the coarse level chosen, the comparison
+  required (chosen against the next finer) is coarse against medium. The study
+  therefore has two meshes, not three, and the time-step comparison is made on
+  the coarse mesh.

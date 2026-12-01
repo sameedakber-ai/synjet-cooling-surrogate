@@ -94,3 +94,17 @@ def test_nusselt_and_profile():
     prof = profile_on_grid(xf, np.exp(-(xf**2)), grid)
     assert prof[40] == pytest.approx(1.0, abs=2e-3)
     assert symmetry_index(grid, prof) < 1e-12
+
+
+def test_window_stats_white_noise_and_drift():
+    from sjc.postprocess import window_stats
+
+    rng = np.random.default_rng(3)
+    v = 10.0 + 0.5 * rng.standard_normal(400)
+    st = window_stats(v)
+    assert st.mean == pytest.approx(10.0, abs=0.1)
+    assert st.sd == pytest.approx(0.5, rel=0.1)
+    assert st.se == pytest.approx(st.sd / np.sqrt(st.n_eff))
+    assert abs(st.drift_z) < 3
+    drifting = 10.0 + np.linspace(0, 2, 40) + 0.1 * rng.standard_normal(40)
+    assert window_stats(drifting).drift_z > 3

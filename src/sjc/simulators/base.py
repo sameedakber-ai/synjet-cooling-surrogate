@@ -21,7 +21,9 @@ class SimResult:
         P_star: time-averaged hydrodynamic actuation power P_hyd / (rho U0^3 d).
         profile_x: (n_profile,) strip coordinate x/d of the Nu(x) grid.
         Nu_profile: (n_profile,) cycle-averaged local Nusselt number on that grid.
-        converged: True if the periodic-state criterion was met before the cycle cap.
+        converged: True if the result is usable: either the periodic criterion was met
+            (``extra["regime"] == "periodic"``), or the run reached the cycle cap and
+            its averaging window shows no significant drift (statistically stationary).
         n_cycles: number of cycles simulated.
         cycle_nu: (n_cycles,) cycle-mean strip Nusselt number of each cycle.
         wall_time: simulator wall-clock time, s.

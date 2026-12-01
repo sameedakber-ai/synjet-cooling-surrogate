@@ -299,3 +299,48 @@ def symmetry_index(x: np.ndarray, nu: np.ndarray) -> float:
     if not np.allclose(x, -x[::-1]):
         raise ValueError("grid must be symmetric about 0")
     return float(np.max(np.abs(nu - nu[::-1])) / np.mean(np.abs(nu)))
+
+
+@dataclass(frozen=True)
+class WindowStats:
+    """Statistics of per-cycle values over an averaging window.
+
+    Attributes:
+        mean: window mean. sd: cycle-to-cycle standard deviation (ddof 1).
+        rho1: lag-1 autocorrelation of the residuals about the two half-window
+            means (clipped at 0).
+        n_eff: effective number of independent cycles n (1 - rho1) / (1 + rho1).
+        se: standard error of the mean, sd / sqrt(n_eff).
+        drift_z: difference of the means of the two window halves divided by its
+            standard error, computed from the pooled within-half scatter and
+            inflated by sqrt((1 + rho1) / (1 - rho1)) for autocorrelation.
+    """
+
+    mean: float
+    sd: float
+    rho1: float
+    n_eff: float
+    se: float
+    drift_z: float
+
+
+def window_stats(values: np.ndarray) -> WindowStats:
+    """Mean, scatter and a half-window drift statistic of per-cycle values (n >= 4)."""
+    v = np.asarray(values, dtype=float)
+    n = len(v)
+    if n < 4:
+        raise ValueError("need at least 4 cycles")
+    sd = float(np.std(v, ddof=1))
+    h = n // 2
+    # residuals about each half's mean, so that a drift does not inflate rho1
+    dv = np.concatenate([v[:h] - v[:h].mean(), v[h:] - v[h:].mean()])
+    denom = float(np.sum(dv**2))
+    rho1 = max(0.0, float(np.sum(dv[1:] * dv[:-1]) / denom)) if denom > 0 else 0.0
+    factor = (1.0 - rho1) / (1.0 + rho1)
+    n_eff = max(1.0, n * factor)
+    se = sd / np.sqrt(n_eff)
+    sd_w = float(np.sqrt(denom / (n - 2)))  # pooled within-half scatter
+    se_diff = sd_w * np.sqrt(1.0 / h + 1.0 / (n - h)) / np.sqrt(max(factor, 1.0 / n))
+    drift = float(v[h:].mean() - v[:h].mean())
+    drift_z = drift / se_diff if se_diff > 0 else 0.0
+    return WindowStats(float(v.mean()), sd, rho1, float(n_eff), float(se), float(drift_z))
