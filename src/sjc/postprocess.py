@@ -344,3 +344,18 @@ def window_stats(values: np.ndarray) -> WindowStats:
     drift = float(v[h:].mean() - v[:h].mean())
     drift_z = drift / se_diff if se_diff > 0 else 0.0
     return WindowStats(float(v.mean()), sd, rho1, float(n_eff), float(se), float(drift_z))
+
+
+def trend_per_cycle(values: np.ndarray) -> float:
+    """Least-squares slope of per-cycle values divided by their mean (1/cycle)."""
+    v = np.asarray(values, dtype=float)
+    k = np.arange(len(v), dtype=float)
+    slope = np.polyfit(k, v, 1)[0]
+    return float(slope / np.mean(v))
+
+
+def run_usable(periodic: bool, trend: float, tolerance: float) -> bool:
+    """A run is used if it met the periodic criterion, or if the trend of its
+    cycle-mean strip Nu over the averaging window is below the same tolerance
+    per cycle (the analogue of the periodic criterion for an aperiodic series)."""
+    return bool(periodic or abs(trend) < tolerance)

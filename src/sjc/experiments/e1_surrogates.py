@@ -179,7 +179,7 @@ def run(cfg: Config, paths: Paths) -> dict[str, Any]:
             cfg.design.seed_train + 100 + k,
         )
         res = run_points(cfg, paths, X_new)
-        new = results_frame(res, X_new, split)
+        new = results_frame(res, X_new, split, cfg)
         p = paths.table("runs_added.csv")
         old = pd.read_csv(p) if p.exists() else None
         old = old[old["split"] != split] if old is not None else None

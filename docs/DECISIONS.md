@@ -185,11 +185,30 @@ from it, is listed here with the reason. Entries are in the order they were made
   cycle 30 are treated as statistically stationary (`regime = aperiodic`): the
   outputs are averaged over the last 15 cycles, and the cycle-to-cycle standard
   deviation, the lag-1 autocorrelation and the standard error of the window
-  mean are reported for Nu_avg, Nu_0 and P_hyd. Such a run is excluded only if
-  the means of the two halves of its window differ by more than 2.5 standard
-  errors (drift). The cap of 30 cycles (instead of 60) and the 15-cycle window
-  are a compromise between the standard error (about 2% to 3% for a 10%
-  cycle-to-cycle scatter) and the budget.
+  mean are reported for Nu_avg, Nu_0 and P_hyd. Such a run is used if the
+  least-squares trend of its cycle-mean strip Nu over the window is below the
+  specified tolerance, 1% per cycle (the analogue of the specified criterion
+  for a noisy series); otherwise it is excluded and counted. The cap of 30
+  cycles (instead of 60) and the 15-cycle window are a compromise between the
+  standard error (about 2% to 3% for a 10% cycle-to-cycle scatter) and the
+  budget.
+- **First version of the inclusion test, replaced before the campaign.** The
+  first implementation excluded a run if the means of the two window halves
+  differed by more than 2.5 standard errors. The probe at Re = 125 showed why
+  this is unsuitable: a period-2 oscillation (alternate cycles about 5% apart)
+  on a slow downward drift of about 0.4% per cycle, caused by the slow warming
+  of the confined gap (the jet re-ingests warmed fluid near the slot during
+  suction; heat leaves only through the lateral boundaries 20d away). A
+  significance test excludes such low-noise runs even when the drift is far
+  below the specified tolerance. The significance statistic is still reported
+  (`significant_drift`). The E0 runs started under the first version were not
+  rerun: the inclusion decision is recomputed from the stored cycle series.
+- **Slow thermal equilibration.** For the same reason, the strip heat input and
+  the heat leaving through the open boundaries need many more cycles to balance
+  than the strip Nusselt number needs to settle (24% imbalance after 25 cycles
+  at Re = 125, 10% at H/d = 2). The energy-balance gate is evaluated as
+  specified and its failures are reported; the closure including stored heat
+  confirms that the discrete budget is consistent.
 - **Interpretation for the surrogates.** The window-mean scatter of aperiodic
   runs is genuine sampling noise; the GP white-noise term absorbs it, so the
   fitted noise level measures it.

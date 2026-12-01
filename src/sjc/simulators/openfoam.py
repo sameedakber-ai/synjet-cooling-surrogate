@@ -49,8 +49,10 @@ from sjc.postprocess import (
     parse_vector_field,
     periodic_converged,
     profile_on_grid,
+    run_usable,
     strip_nusselt,
     symmetry_index,
+    trend_per_cycle,
     window_stats,
 )
 from sjc.simulators.base import SimResult
@@ -441,7 +443,8 @@ class SynJetSimulator:
                 ("P_hyd", cyc_p),
             )
         }
-        usable = converged or abs(st["Nu_avg"].drift_z) <= pc.drift_z_max
+        trend = trend_per_cycle(cycle_nu[-n_avg:])
+        usable = run_usable(converged, trend, pc.tolerance)
         slot_phi = _one(read_series(pp, "slotPhi", "surfaceFieldValue.dat"))
         mb = mass_balance(*slot_phi, t1 - P, t1)
         open_conv = read_series(pp, "openConv", "surfaceFieldValue.dat")
@@ -495,6 +498,8 @@ class SynJetSimulator:
             **{f"{k}_se_rel": v.se / abs(v.mean) for k, v in st.items()},
             **{f"{k}_drift_z": v.drift_z for k, v in st.items()},
             "Nu_avg_rho1": st["Nu_avg"].rho1,
+            "Nu_avg_trend_per_cycle": trend,
+            "significant_drift": abs(st["Nu_avg"].drift_z) > pc.drift_z_max,
             "cycle_P_hyd": cyc_p.tolist(),
             "cycle_Nu_0": cyc_nu0.tolist(),
             "x_faces_d": x_faces.tolist(),

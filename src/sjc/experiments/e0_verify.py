@@ -21,7 +21,8 @@ from typing import Any
 import numpy as np
 
 from sjc.config import Config
-from sjc.experiments.common import Paths, make_sim, run_points, write_json
+from sjc.experiments.common import Paths, make_sim, run_points, usable, write_json
+from sjc.postprocess import trend_per_cycle
 from sjc.runner import Job, run_jobs
 from sjc.simulators.base import SimResult
 from sjc.simulators.openfoam import CaseVariant, run_channel
@@ -44,7 +45,7 @@ def passes(change: dict[str, float], cfg: Config) -> bool:
     )
 
 
-def summarise(r: SimResult | None) -> dict[str, Any] | None:
+def summarise(r: SimResult | None, cfg: Config) -> dict[str, Any] | None:
     if r is None:
         return None
     e = r.extra
@@ -53,7 +54,14 @@ def summarise(r: SimResult | None) -> dict[str, Any] | None:
         "Nu_avg": r.Nu_avg,
         "Nu_0": r.Nu_0,
         "P_star": r.P_star,
-        "converged": r.converged,
+        "converged": usable(r, cfg),
+        "trend": e.get("Nu_avg_trend_per_cycle")
+        if "Nu_avg_trend_per_cycle" in e
+        else (
+            trend_per_cycle(r.cycle_nu[-int(e["n_average_cycles"]) :])
+            if "n_average_cycles" in e
+            else 0.0
+        ),
         "n_cycles": r.n_cycles,
         "cycle_nu": np.asarray(r.cycle_nu).tolist(),
         "wall_time": r.wall_time,
@@ -125,7 +133,7 @@ def mesh_study(cfg: Config, paths: Paths) -> dict[str, Any]:
     res: dict[tuple[str, str], SimResult | None] = dict(zip(settings, out.results, strict=True))
     rows = []
     for (m, t), r in res.items():
-        s = summarise(r)
+        s = summarise(r, cfg)
         rows.append({"mesh": m, "time": t, "n_slot": cfg.mesh.levels[m].n_slot, **(s or {})})
     mesh_changes = []
     for coarse, fine in itertools.pairwise(v.mesh_levels):
@@ -162,7 +170,9 @@ def corners(cfg: Config, paths: Paths) -> dict[str, Any]:
     v = cfg.verification
     pts = corner_points(cfg)
     results = run_points(cfg, paths, np.array(pts))
-    rows = [summarise(r) or {"x": p, "failed": True} for p, r in zip(pts, results, strict=True)]
+    rows = [
+        summarise(r, cfg) or {"x": p, "failed": True} for p, r in zip(pts, results, strict=True)
+    ]
     trend = []
     for L0, H in itertools.product(v.corner_l0, v.corner_h):
         lo = next((r for r in rows if r["x"] == [v.corner_re[0], L0, H] and "Nu_avg" in r), None)

@@ -91,7 +91,7 @@ def front(cfg: Config, gps: dict[str, Any], Zg: np.ndarray, kind: str, seed: int
 
 def check(cfg: Config, paths: Paths, gps: dict[str, Any], X: np.ndarray, split: str) -> dict:
     res = run_points(cfg, paths, X)
-    df = results_frame(res, X, split)
+    df = results_frame(res, X, split, cfg)
     p = paths.table("runs_checks.csv")
     old = pd.read_csv(p) if p.exists() else None
     if old is not None:

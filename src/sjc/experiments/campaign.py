@@ -38,7 +38,7 @@ def run(cfg: Config, paths: Paths) -> dict[str, Any]:
     wall = time.perf_counter() - t0
     frames, i = [], 0
     for split, X in D.items():
-        frames.append(results_frame(out.results[i : i + len(X)], X, split))
+        frames.append(results_frame(out.results[i : i + len(X)], X, split, cfg))
         i += len(X)
     df = pd.concat(frames, ignore_index=True)
     paths.table("runs.csv").parent.mkdir(parents=True, exist_ok=True)

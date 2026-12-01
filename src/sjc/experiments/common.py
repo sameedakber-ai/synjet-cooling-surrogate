@@ -17,6 +17,7 @@ from scipy.stats import qmc
 from sjc.cache import ResultCache
 from sjc.config import Config
 from sjc.nondim import from_z, to_z
+from sjc.postprocess import run_usable, trend_per_cycle
 from sjc.runner import Job, run_jobs
 from sjc.simulators.analytic import AnalyticSimulator
 from sjc.simulators.base import SimResult
@@ -121,7 +122,20 @@ def zs(cfg: Config, df: pd.DataFrame) -> np.ndarray:
     return to_z(df[X_COLS].to_numpy(), cfg.log_mask)
 
 
-def results_frame(results: list[SimResult | None], X: np.ndarray, split: str) -> pd.DataFrame:
+def usable(r: SimResult, cfg: Config) -> bool:
+    """Usability recomputed from the stored cycle series (see ``postprocess.run_usable``)."""
+    e = r.extra
+    if "regime" not in e:  # analytic backend
+        return r.converged
+    n_avg = int(e["n_average_cycles"])
+    return run_usable(
+        e["regime"] == "periodic", trend_per_cycle(r.cycle_nu[-n_avg:]), cfg.periodic.tolerance
+    )
+
+
+def results_frame(
+    results: list[SimResult | None], X: np.ndarray, split: str, cfg: Config
+) -> pd.DataFrame:
     """One row per design point with inputs, outputs and run diagnostics."""
     rows = []
     for i, (x, r) in enumerate(zip(np.atleast_2d(X), results, strict=True)):
@@ -132,7 +146,12 @@ def results_frame(results: list[SimResult | None], X: np.ndarray, split: str) ->
             e = r.extra
             row.update(
                 ok=True,
-                converged=r.converged,
+                converged=usable(r, cfg),
+                trend=(
+                    trend_per_cycle(r.cycle_nu[-int(e["n_average_cycles"]) :])
+                    if "n_average_cycles" in e
+                    else 0.0
+                ),
                 Nu_avg=r.Nu_avg,
                 Nu_0=r.Nu_0,
                 P_star=r.P_star,
