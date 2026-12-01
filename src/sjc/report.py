@@ -81,54 +81,36 @@ def build_summary(cfg: Config, paths: Paths) -> dict[str, Any]:
                     ch["pass"],
                 )
             )
-        chosen = next((x for x in m["mesh_changes"] if x["coarse"] == m["chosen_mesh"]), None)
-        if chosen and chosen["change"]:
-            ch_ = chosen["change"]
-            gates.append(
-                gate(
-                    "E0",
-                    f"mesh {chosen['coarse']} vs {chosen['fine']}: Nu_avg",
-                    f"< {_pct(t.mesh_nu_avg_rel, 0)}",
-                    _pct(ch_["Nu_avg"], 2),
-                    ch_["Nu_avg"] < t.mesh_nu_avg_rel,
-                )
-            )
-            gates.append(
-                gate(
-                    "E0",
-                    f"mesh {chosen['coarse']} vs {chosen['fine']}: Nu_0",
-                    f"< {_pct(t.mesh_nu0_rel, 0)}",
-                    _pct(ch_["Nu_0"], 2),
-                    ch_["Nu_0"] < t.mesh_nu0_rel,
-                )
-            )
-            gates.append(
-                gate(
-                    "E0",
-                    f"mesh {chosen['coarse']} vs {chosen['fine']}: P*",
-                    f"< {_pct(t.mesh_p_rel, 0)}",
-                    _pct(ch_["P_star"], 2),
-                    ch_["P_star"] < t.mesh_p_rel,
-                )
-            )
-        else:
-            gates.append(gate("E0", "mesh study", "a level passes", "none passes", False))
-        if m["time_change"]:
-            tc = m["time_change"]
-            worst = max(
-                tc["Nu_avg"] / t.mesh_nu_avg_rel,
-                tc["Nu_0"] / t.mesh_nu0_rel,
-                tc["P_star"] / t.mesh_p_rel,
-            )
-            gates.append(
-                gate(
-                    "E0",
-                    "time step Co 0.5 vs 0.25 (Nu_avg, Nu_0, P*)",
-                    "as mesh",
-                    f"{_pct(tc['Nu_avg'], 2)}, {_pct(tc['Nu_0'], 2)}, {_pct(tc['P_star'], 2)}",
-                    worst < 1,
-                )
-            )
+        studies = [("mid point", m)]
+        if e0.get("mesh_periodic"):
+            studies.append(("periodic point, post hoc", e0["mesh_periodic"]))
+        prod = cfg.mesh.production
+        limits = {"Nu_avg": t.mesh_nu_avg_rel, "Nu_0": t.mesh_nu0_rel, "P_star": t.mesh_p_rel}
+        for label, st in studies:
+            pair = next((x for x in st["mesh_changes"] if x["coarse"] == prod), None)
+            if pair and pair["change"]:
+                for y, nm in (("Nu_avg", "Nu_avg"), ("Nu_0", "Nu_0"), ("P_star", "P*")):
+                    gates.append(
+                        gate(
+                            "E0",
+                            f"{label}: mesh {pair['coarse']} vs {pair['fine']}, {nm}",
+                            f"< {_pct(limits[y], 0)}",
+                            _pct(pair["change"][y], 2),
+                            pair["change"][y] < limits[y],
+                        )
+                    )
+            if st["time_change"]:
+                tc = st["time_change"]
+                for y, nm in (("Nu_avg", "Nu_avg"), ("Nu_0", "Nu_0"), ("P_star", "P*")):
+                    gates.append(
+                        gate(
+                            "E0",
+                            f"{label}: Co 0.5 vs 0.25, {nm}",
+                            f"< {_pct(limits[y], 0)}",
+                            _pct(tc[y], 2),
+                            tc[y] < limits[y],
+                        )
+                    )
         gates.append(
             gate(
                 "E0",
