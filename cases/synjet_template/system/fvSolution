@@ -1,0 +1,50 @@
+/*--------------------------------*- C++ -*----------------------------------*\\
+  Synthetic-jet impingement case, OpenFOAM 12. Rendered from a Jinja2 template.
+\\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    format      ascii;
+    class       dictionary;
+    object      fvSolution;
+}
+
+solvers
+{
+    p
+    {
+        solver          GAMG;
+        smoother        DIC;
+        tolerance       1e-6;
+        relTol          0.05;
+    }
+
+    pFinal
+    {
+        $p;
+        relTol          0;
+    }
+
+    "(U|UFinal)"
+    {
+        solver          smoothSolver;
+        smoother        symGaussSeidel;
+        tolerance       1e-7;
+        relTol          0;
+    }
+
+    T
+    {
+        solver          smoothSolver;
+        smoother        symGaussSeidel;
+        tolerance       1e-8;
+        relTol          0;
+    }
+}
+
+PIMPLE
+{
+    momentumPredictor       yes;
+    nOuterCorrectors        1;
+    nCorrectors             {{ n_correctors }};
+    nNonOrthogonalCorrectors {{ n_non_orth }};
+}

@@ -1,0 +1,162 @@
+# Every number used by the pipeline. SI units unless a name says otherwise.
+# Dimensionless inputs: Re = U0 d / nu, L0/d = U0 / (f d), H/d. U0 = U_max / pi.
+
+seed: 20261201
+
+fluid:                       # air at 25 degC, constant properties
+  nu: 1.562e-5               # kinematic viscosity, m^2/s
+  rho: 1.184                 # density, kg/m^3
+  cp: 1007.0                 # specific heat, J/(kg K)
+  prandtl: 0.71              # Pr; conductivity follows as rho cp nu / Pr
+  T_inf_C: 25.0              # ambient and inflow temperature, degC
+  dT_strip: 20.0             # strip excess temperature T_h - T_inf, K
+
+geometry:
+  d: 1.0e-3                  # slot width, m
+  slot_length_d: 5.0         # slot channel length below the orifice plate, in d
+  half_width_d: 20.0         # lateral extent of the domain, |x| <= half_width_d * d
+  strip_width_d: 4.0         # heated strip width w, in d (centred under the slot)
+  depth: 1.0e-3              # extrusion depth of the 2D mesh, m (results are per unit span)
+  n_profile: 81              # points of the Nu(x) grid over the heated strip
+
+parameters:                  # design box (uniform in log10 Re, L0/d, H/d)
+  - {name: Re, low: 100.0, high: 1000.0, log: true}
+  - {name: L0_d, low: 5.0, high: 30.0, log: false}
+  - {name: H_d, low: 2.0, high: 12.0, log: false}
+
+formation:
+  K: 1.0                     # 2D formation constant: jet forms if Re / S^2 > K (Holman et al. 2005)
+
+mesh:
+  production: medium
+  levels:                    # cells across the slot width; all other sizes scale with it
+    coarse: {n_slot: 12}
+    medium: {n_slot: 18}
+    fine: {n_slot: 27}
+  inner_d: 2.0               # |x| <= inner_d: uniform cells of size d / n_slot
+  middle_d: 10.0             # inner_d < |x| <= middle_d: geometric growth
+  middle_max_cell: 4.0       # largest cell in the middle band, in units of d / n_slot
+  outer_max_cell_d: 0.6      # largest cell at |x| = half_width_d, in d
+  gap_max_cell: 2.0          # largest cell height in the gap, in units of d / n_slot
+  wall_cell: 0.25            # first cell height at the target wall, in units of d / n_slot
+  plate_cell: 1.0            # first cell height at the orifice plate, in units of d / n_slot
+  slot_cell: 2.0             # cell height in the slot channel, in units of d / n_slot
+  growth: 1.1                # largest cell-to-cell size ratio
+
+time:
+  production: co05
+  levels:
+    co05: {max_courant: 0.5}
+    co025: {max_courant: 0.25}
+  initial_delta_t_cycles: 1.0e-5   # first time step as a fraction of the period
+  max_delta_t_cycles: 2.5e-3 # largest time step as a fraction of the period
+  n_correctors: 2            # PISO pressure correctors
+  n_non_orth: 0
+
+periodic:
+  tolerance: 0.01            # relative change of cycle-mean strip Nu
+  n_consecutive: 3           # cycles that must all satisfy the tolerance
+  min_cycles: 15
+  max_cycles: 60
+  average_last: 5            # cycles averaged for the outputs
+  n_phase: 32                # phase-resolved snapshots over one cycle
+  snapshot_writes_per_cycle: 32
+
+openfoam:
+  bashrc: /opt/openfoam12/etc/bashrc
+  expected_version: "12"
+  n_workers: 3
+  max_retries: 1
+  timeout_s: 7200.0
+
+channel:                     # E0 thermal check: laminar flow between isothermal plates
+  gap_d: 1.0                 # plate spacing in d (hydraulic diameter 2 * gap)
+  length_gap: 20.0           # channel length in gaps
+  re_dh: 200.0               # Reynolds number on Dh and the mean velocity (Peclet 142)
+  n_across: 40               # cells across the gap
+  n_along: 200               # cells along the channel
+  check_x_gap: [10.0, 15.0]  # axial stations, in gaps, where Nu is evaluated
+  nu_exact: 7.541            # fully developed Nu_Dh, both walls isothermal (Shah and London 1978)
+  end_flow_times: 4.0        # run time in channel flow-through times
+
+verification:
+  mid_point: [316.2, 17.5, 7.0]          # (Re, L0/d, H/d) for the mesh and time-step study
+  mesh_levels: [coarse, medium, fine]
+  time_levels: [co05, co025]
+  corner_re: [100.0, 1000.0]
+  corner_l0: [5.0, 30.0]
+  corner_h: [2.0, 12.0]
+
+snapshots:                   # representative runs for phase-resolved fields and flow POD
+  designs:
+    - [125.0, 17.5, 7.0]
+    - [316.2, 17.5, 7.0]
+    - [800.0, 17.5, 7.0]
+  labels: [low Re, mid Re, high Re]
+
+design:
+  n_train: 40
+  n_holdout: 12
+  seed_train: 11
+  seed_holdout: 23
+  n_add: 8                   # points added at maximum predictive variance if a gate fails
+  max_add_rounds: 2
+  n_candidates: 4096         # Sobol candidates for the variance search
+
+gp:
+  nu: 2.5                    # Matern smoothness
+  n_restarts: 10
+  constant_bounds: [1.0e-3, 1.0e+3]
+  length_scale_bounds: [1.0e-2, 1.0e+2]
+  noise_level_bounds: [1.0e-8, 1.0e-1]
+  seed: 7
+
+field_pod:
+  energy: 0.99               # retained variance of the Nu(x) PCA
+
+flow_pod:
+  energies: [0.90, 0.99]
+  n_modes_plot: 4
+  window_d: [8.0, 0.0]       # POD window: |x| <= 8 d, full gap height (0 means full)
+
+powerlaw:
+  confidence: 0.95
+  re_reference_exponent: 0.5 # laminar stagnation-flow expectation for the Re exponent
+
+generalize:
+  splits:
+    - {name: H_d_gt_8, param: H_d, threshold: 8.0}
+    - {name: Re_gt_500, param: Re, threshold: 500.0}
+  coverage: 0.90
+
+pareto:
+  grid_per_dim: 41           # dense grid in (log10 Re, L0/d, H/d)
+  n_samples: 200             # joint posterior samples
+  near_front_prob: 0.05      # points with P(Pareto) above this are drawn in the band
+  n_checks: 4                # CFD checks spread along the front
+  interval: 0.95
+  rel_tol: 0.05
+
+sensitivity:
+  n_base: 4096
+  n_bootstrap: 200
+
+plotting:
+  dpi: 200
+  n_snapshot_phases: 4
+
+targets:                     # frozen before the campaign; see docs/DECISIONS.md
+  channel_nu_rel: 0.02
+  mesh_nu_avg_rel: 0.03
+  mesh_nu0_rel: 0.05
+  mesh_p_rel: 0.03
+  mass_rel: 0.001
+  energy_rel: 0.03
+  run_wall_s: 1500.0
+  campaign_wall_h: 12.0
+  holdout_r2: 0.95
+  field_rel_l2_median: 0.05
+  coverage_nominal: 0.90
+  coverage_range: [0.75, 1.0]
+  pareto_check_interval: 0.95
+  pareto_check_rel: 0.05

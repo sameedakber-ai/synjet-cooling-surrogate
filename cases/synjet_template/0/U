@@ -1,0 +1,47 @@
+/*--------------------------------*- C++ -*----------------------------------*\\
+  Synthetic-jet impingement case, OpenFOAM 12. Rendered from a Jinja2 template.
+\\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    format      ascii;
+    class       volVectorField;
+    object      U;
+}
+
+dimensions      [0 1 -1 0 0 0 0];
+
+internalField   uniform (0 0 0);
+
+boundaryField
+{
+    // u(t) = U_max sin(2 pi f t) along +y, uniform over the slot-channel inlet
+    slotInlet
+    {
+        type            uniformFixedValue;
+        uniformValue
+        {
+            type            sine;
+            amplitude       (0 {{ "%.10g" % U_max }} 0);
+            frequency       {{ "%.10g" % frequency }};
+            start           0;
+            level           (0 0 0);
+        }
+        value           uniform (0 0 0);
+    }
+
+    "(slotWalls|orificePlate|strip|targetWall)"
+    {
+        type            noSlip;
+    }
+
+    "(left|right)"
+    {
+        type            pressureInletOutletVelocity;
+        value           uniform (0 0 0);
+    }
+
+    frontAndBack
+    {
+        type            empty;
+    }
+}

@@ -1,0 +1,40 @@
+/*--------------------------------*- C++ -*----------------------------------*\\
+  Parallel-plate channel (E0 thermal check), OpenFOAM 12. Rendered from a Jinja2 template.
+\\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    format      ascii;
+    class       volScalarField;
+    object      T;
+}
+
+dimensions      [0 0 0 1 0 0 0];
+
+internalField   uniform {{ "%.10g" % T_inf }};
+
+boundaryField
+{
+    inlet
+    {
+        type            fixedValue;
+        value           uniform {{ "%.10g" % T_inf }};
+    }
+
+    outlet
+    {
+        type            inletOutlet;
+        inletValue      uniform {{ "%.10g" % T_inf }};
+        value           uniform {{ "%.10g" % T_inf }};
+    }
+
+    walls
+    {
+        type            fixedValue;
+        value           uniform {{ "%.10g" % T_h }};
+    }
+
+    frontAndBack
+    {
+        type            empty;
+    }
+}

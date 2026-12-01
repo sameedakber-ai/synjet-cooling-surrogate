@@ -1,0 +1,98 @@
+/*--------------------------------*- C++ -*----------------------------------*\\
+  Parallel-plate channel (E0 thermal check), OpenFOAM 12. Rendered from a Jinja2 template.
+\\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    format      ascii;
+    class       dictionary;
+    object      controlDict;
+}
+
+solver          incompressibleFluid;
+
+startFrom       startTime;
+startTime       0;
+stopAt          endTime;
+endTime         {{ "%.12g" % end_time }};
+
+deltaT          1e-6;
+adjustTimeStep  yes;
+maxCo           {{ max_courant }};
+maxDeltaT       1;
+
+writeControl    adjustableRunTime;
+writeInterval   {{ "%.12g" % write_interval }};
+purgeWrite      0;
+writeFormat     ascii;
+writePrecision  10;
+writeCompression off;
+timeFormat      general;
+timePrecision   12;
+runTimeModifiable false;
+
+// Temperature is a passive scalar, solved as in the synthetic-jet case.
+functions
+{
+    T
+    {
+        type            scalarTransport;
+        libs            ("libsolverFunctionObjects.so");
+        field           T;
+        schemesField    T;
+        diffusivity     constant;
+        D               {{ "%.10g" % alpha }};
+    }
+
+    gradT
+    {
+        type            grad;
+        libs            ("libfieldFunctionObjects.so");
+        field           T;
+        result          grad(T);
+        executeControl  timeStep;
+        writeControl    writeTime;
+    }
+
+    wallFlux
+    {
+        type            surfaceFieldValue;
+        libs            ("libfieldFunctionObjects.so");
+        writeControl    timeStep;
+        writeInterval   1;
+        log             false;
+        writeFields     false;
+        select          patch;
+        patch           walls;
+        operation       areaNormalIntegrate;
+        fields          (grad(T));
+    }
+
+    openConv
+    {
+        type            surfaceFieldValue;
+        libs            ("libfieldFunctionObjects.so");
+        writeControl    timeStep;
+        writeInterval   1;
+        log             false;
+        writeFields     false;
+        select          patches;
+        patches         (inlet outlet);
+        operation       sum;
+        weightField     phi;
+        fields          (T);
+    }
+
+    openDiff
+    {
+        type            surfaceFieldValue;
+        libs            ("libfieldFunctionObjects.so");
+        writeControl    timeStep;
+        writeInterval   1;
+        log             false;
+        writeFields     false;
+        select          patches;
+        patches         (inlet outlet);
+        operation       areaNormalIntegrate;
+        fields          (grad(T));
+    }
+}

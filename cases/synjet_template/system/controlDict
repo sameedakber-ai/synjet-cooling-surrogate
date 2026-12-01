@@ -1,0 +1,194 @@
+/*--------------------------------*- C++ -*----------------------------------*\\
+  Synthetic-jet impingement case, OpenFOAM 12. Rendered from a Jinja2 template.
+\\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    format      ascii;
+    class       dictionary;
+    object      controlDict;
+}
+
+solver          incompressibleFluid;
+
+startFrom       latestTime;
+startTime       0;
+stopAt          endTime;
+endTime         {{ "%.12g" % end_time }};
+
+deltaT          {{ "%.6g" % initial_delta_t }};
+adjustTimeStep  yes;
+maxCo           {{ max_courant }};
+maxDeltaT       {{ "%.6g" % max_delta_t }};
+
+writeControl    adjustableRunTime;
+writeInterval   {{ "%.12g" % write_interval }};
+purgeWrite      0;
+writeFormat     ascii;
+writePrecision  10;
+writeCompression off;
+timeFormat      general;
+timePrecision   12;
+runTimeModifiable false;
+
+// Temperature is a passive scalar (constant properties, no viscous heating).
+// Function objects run in this order after every time step.
+functions
+{
+    T
+    {
+        type            scalarTransport;
+        libs            ("libsolverFunctionObjects.so");
+        field           T;
+        schemesField    T;
+        diffusivity     constant;
+        D               {{ "%.10g" % alpha }};
+    }
+
+    gradT
+    {
+        type            grad;
+        libs            ("libfieldFunctionObjects.so");
+        field           T;
+        result          grad(T);
+        executeControl  timeStep;
+        writeControl    writeTime;
+    }
+
+    magSqrU
+    {
+        type            magSqr;
+        libs            ("libfieldFunctionObjects.so");
+        field           U;
+        result          magSqr(U);
+        executeControl  timeStep;
+        writeControl    writeTime;
+    }
+
+    // Diffusive flux integral of grad(T) . S on the strip: heat input / (rho cp alpha).
+    stripFlux
+    {
+        type            surfaceFieldValue;
+        libs            ("libfieldFunctionObjects.so");
+        writeControl    timeStep;
+        writeInterval   1;
+        log             false;
+        writeFields     false;
+        select          patch;
+        patch           strip;
+        operation       areaNormalIntegrate;
+        fields          (grad(T));
+    }
+
+    // Convective sums over the slot inlet: sum(phi p), sum(phi |U|^2), sum(phi T), sum(phi).
+    slotConv
+    {
+        type            surfaceFieldValue;
+        libs            ("libfieldFunctionObjects.so");
+        writeControl    timeStep;
+        writeInterval   1;
+        log             false;
+        writeFields     false;
+        select          patch;
+        patch           slotInlet;
+        operation       sum;
+        weightField     phi;
+        fields          (p magSqr(U) T);
+    }
+
+    slotPhi
+    {
+        type            surfaceFieldValue;
+        libs            ("libfieldFunctionObjects.so");
+        writeControl    timeStep;
+        writeInterval   1;
+        log             false;
+        writeFields     false;
+        select          patch;
+        patch           slotInlet;
+        operation       sum;
+        fields          (phi);
+    }
+
+    slotDiff
+    {
+        type            surfaceFieldValue;
+        libs            ("libfieldFunctionObjects.so");
+        writeControl    timeStep;
+        writeInterval   1;
+        log             false;
+        writeFields     false;
+        select          patch;
+        patch           slotInlet;
+        operation       areaNormalIntegrate;
+        fields          (grad(T));
+    }
+
+    openConv
+    {
+        type            surfaceFieldValue;
+        libs            ("libfieldFunctionObjects.so");
+        writeControl    timeStep;
+        writeInterval   1;
+        log             false;
+        writeFields     false;
+        select          patches;
+        patches         (left right);
+        operation       sum;
+        weightField     phi;
+        fields          (T);
+    }
+
+    openPhi
+    {
+        type            surfaceFieldValue;
+        libs            ("libfieldFunctionObjects.so");
+        writeControl    timeStep;
+        writeInterval   1;
+        log             false;
+        writeFields     false;
+        select          patches;
+        patches         (left right);
+        operation       sum;
+        fields          (phi);
+    }
+
+    openDiff
+    {
+        type            surfaceFieldValue;
+        libs            ("libfieldFunctionObjects.so");
+        writeControl    timeStep;
+        writeInterval   1;
+        log             false;
+        writeFields     false;
+        select          patches;
+        patches         (left right);
+        operation       areaNormalIntegrate;
+        fields          (grad(T));
+    }
+
+    Tint
+    {
+        type            volFieldValue;
+        libs            ("libfieldFunctionObjects.so");
+        writeControl    timeStep;
+        writeInterval   1;
+        log             false;
+        writeFields     false;
+        select          all;
+        operation       volIntegrate;
+        fields          (T);
+    }
+
+    // Averages over each solver segment (one cycle per segment).
+    average
+    {
+        type            fieldAverage;
+        libs            ("libfieldFunctionObjects.so");
+        writeControl    writeTime;
+        restartOnRestart true;
+        base            time;
+        mean            yes;
+        prime2Mean      no;
+        fields          (U T grad(T));
+    }
+}
