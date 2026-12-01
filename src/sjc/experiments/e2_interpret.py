@@ -96,5 +96,6 @@ def run(cfg: Config, paths: Paths) -> dict[str, Any]:
             "variance_fraction": f["variance_fraction"],
             "retained": f["retained"],
         }
+        out["field_modes"] = {"grid": f["grid"], "modes": f["modes"], "mean": f["mean_profile"]}
     write_json(paths.result("e2", "e2.json"), out)
     return out

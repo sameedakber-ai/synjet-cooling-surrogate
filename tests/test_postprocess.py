@@ -91,6 +91,6 @@ def test_nusselt_and_profile():
     )
     xf = np.linspace(-1.9, 1.9, 39)
     grid = np.linspace(-2, 2, 81)
-    prof = profile_on_grid(xf, np.exp(-xf**2), grid)
+    prof = profile_on_grid(xf, np.exp(-(xf**2)), grid)
     assert prof[40] == pytest.approx(1.0, abs=2e-3)
     assert symmetry_index(grid, prof) < 1e-12

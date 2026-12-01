@@ -1,0 +1,473 @@
+"""Figures, ``results/summary.json`` and the generated documents.
+
+``README.md`` and ``docs/RESULTS_SUMMARY.md`` are rendered from Jinja2
+templates in ``docs/templates/`` with ``results/summary.json`` as the only
+source of numbers. ``check_docs`` re-renders both and fails if either file
+differs, and scans the templates for numbers typed outside placeholders.
+Adapted from the author's ``pcm-heatsink-surrogate`` project.
+"""
+
+from __future__ import annotations
+
+import logging
+import math
+import re
+from pathlib import Path
+from typing import Any
+
+import jinja2
+import numpy as np
+
+from sjc import plotting
+from sjc.config import KELVIN_OFFSET, Config, to_dict
+from sjc.experiments.common import Paths, load_runs, make_sim, read_json, write_json
+from sjc.nondim import to_dimensional
+
+log = logging.getLogger(__name__)
+
+TEMPLATES = {"README.md": "README.md.j2", "docs/RESULTS_SUMMARY.md": "RESULTS_SUMMARY.md.j2"}
+
+
+def _maybe(path: Path) -> Any:
+    return read_json(path) if path.exists() else None
+
+
+def gate(id_: str, name: str, target: str, value: str, passed: bool | None) -> dict[str, Any]:
+    status = "n/a" if passed is None else ("pass" if passed else "FAIL")
+    return {"id": id_, "name": name, "target": target, "value": value, "status": status}
+
+
+def _pct(v: float | None, nd: int = 1) -> str:
+    return "n/a" if v is None or not math.isfinite(v) else f"{100 * v:.{nd}f}%"
+
+
+def build_summary(cfg: Config, paths: Paths) -> dict[str, Any]:
+    e0 = _maybe(paths.result("e0", "e0.json"))
+    camp = _maybe(paths.result("campaign", "campaign.json"))
+    e1 = _maybe(paths.result("e1", "e1.json"))
+    e2 = _maybe(paths.result("e2", "e2.json"))
+    e3 = _maybe(paths.result("e3", "e3.json"))
+    e4 = _maybe(paths.result("e4", "e4.json"))
+    e5 = _maybe(paths.result("e5", "e5.json"))
+    t = cfg.targets
+    s: dict[str, Any] = {
+        "setup": {
+            "d_mm": cfg.geometry.d * 1e3,
+            "half_width_d": cfg.geometry.half_width_d,
+            "slot_length_d": cfg.geometry.slot_length_d,
+            "strip_width_d": cfg.geometry.strip_width_d,
+            "dT": cfg.fluid.dT_strip,
+            "prandtl": cfg.fluid.prandtl,
+            "bounds": {p.name: [p.low, p.high] for p in cfg.parameters},
+            "n_train": cfg.design.n_train,
+            "n_holdout": cfg.design.n_holdout,
+            "mesh": cfg.mesh.production,
+            "n_slot": cfg.mesh.levels[cfg.mesh.production].n_slot,
+            "max_courant": cfg.time.levels[cfg.time.production].max_courant,
+            "n_workers": cfg.openfoam.n_workers,
+        },
+        "targets": to_dict(t),
+    }
+    gates: list[dict[str, Any]] = []
+    if e0:
+        ch, m, c = e0.get("channel"), e0["mesh"], e0["corners"]
+        if ch:
+            gates.append(
+                gate(
+                    "E0",
+                    "channel Nu_Dh vs 7.54",
+                    f"< {_pct(t.channel_nu_rel, 0)}",
+                    _pct(max(ch["rel_err"]), 3),
+                    ch["pass"],
+                )
+            )
+        chosen = next((x for x in m["mesh_changes"] if x["coarse"] == m["chosen_mesh"]), None)
+        if chosen and chosen["change"]:
+            ch_ = chosen["change"]
+            gates.append(
+                gate(
+                    "E0",
+                    f"mesh {chosen['coarse']} vs {chosen['fine']}: Nu_avg",
+                    f"< {_pct(t.mesh_nu_avg_rel, 0)}",
+                    _pct(ch_["Nu_avg"], 2),
+                    ch_["Nu_avg"] < t.mesh_nu_avg_rel,
+                )
+            )
+            gates.append(
+                gate(
+                    "E0",
+                    f"mesh {chosen['coarse']} vs {chosen['fine']}: Nu_0",
+                    f"< {_pct(t.mesh_nu0_rel, 0)}",
+                    _pct(ch_["Nu_0"], 2),
+                    ch_["Nu_0"] < t.mesh_nu0_rel,
+                )
+            )
+            gates.append(
+                gate(
+                    "E0",
+                    f"mesh {chosen['coarse']} vs {chosen['fine']}: P*",
+                    f"< {_pct(t.mesh_p_rel, 0)}",
+                    _pct(ch_["P_star"], 2),
+                    ch_["P_star"] < t.mesh_p_rel,
+                )
+            )
+        else:
+            gates.append(gate("E0", "mesh study", "a level passes", "none passes", False))
+        if m["time_change"]:
+            tc = m["time_change"]
+            worst = max(
+                tc["Nu_avg"] / t.mesh_nu_avg_rel,
+                tc["Nu_0"] / t.mesh_nu0_rel,
+                tc["P_star"] / t.mesh_p_rel,
+            )
+            gates.append(
+                gate(
+                    "E0",
+                    "time step Co 0.5 vs 0.25 (Nu_avg, Nu_0, P*)",
+                    "as mesh",
+                    f"{_pct(tc['Nu_avg'], 2)}, {_pct(tc['Nu_0'], 2)}, {_pct(tc['P_star'], 2)}",
+                    worst < 1,
+                )
+            )
+        gates.append(
+            gate(
+                "E0",
+                "slot net mass flux / stroke volume (worst run)",
+                f"< {_pct(t.mass_rel, 1)}",
+                _pct(c["max_mass_rel"], 4),
+                c["mass_pass"],
+            )
+        )
+        gates.append(
+            gate(
+                "E0",
+                "strip heat in vs open-boundary heat out (worst run)",
+                f"< {_pct(t.energy_rel, 0)}",
+                _pct(c["max_energy_rel"], 2),
+                c["energy_pass"],
+            )
+        )
+        gates.append(
+            gate(
+                "E0",
+                "corners: periodic state reached",
+                "all 9",
+                f"{sum(r.get('converged', False) for r in c['rows'])} of {len(c['rows'])}",
+                c["all_converged"],
+            )
+        )
+        gates.append(
+            gate(
+                "E0",
+                "corners: jet formation (Holman)",
+                "all",
+                "all" if c["all_form"] else "not all",
+                c["all_form"],
+            )
+        )
+        gates.append(
+            gate(
+                "E0",
+                "corners: Nu_avg increases with Re",
+                "4 of 4",
+                f"{sum(bool(x['increases']) for x in c['trend'])} of {len(c['trend'])}",
+                c["monotone_re"],
+            )
+        )
+        gates.append(
+            gate(
+                "E0",
+                "corners: run wall time",
+                f"<= {t.run_wall_s / 60:.0f} min",
+                f"max {c['max_wall_s'] / 60:.1f} min",
+                c["runtime_pass"],
+            )
+        )
+        s["e0"] = e0
+    if camp:
+        gates.append(
+            gate(
+                "CFD",
+                "campaign runs excluded (cycle cap)",
+                "reported",
+                f"{camp['n_not_converged']} of {camp['n_runs']}",
+                None,
+            )
+        )
+        s["campaign"] = camp
+    if e1:
+        for y, nm in (("Nu_avg", "Nu_avg"), ("Nu_0", "Nu_0"), ("P_star", "P*")):
+            sc = e1["scalars"][y]
+            gates.append(
+                gate(
+                    "E1",
+                    f"holdout R2 {nm}",
+                    f">= {t.holdout_r2:g}",
+                    f"{sc['r2']:.3f}",
+                    e1["gates"][f"r2_{y}"],
+                )
+            )
+        for y, nm in (("Nu_avg", "Nu_avg"), ("Nu_0", "Nu_0"), ("P_star", "P*")):
+            sc = e1["scalars"][y]
+            lo, hi = t.coverage_range
+            gates.append(
+                gate(
+                    "E1",
+                    f"90% coverage {nm} (12 points, coarse)",
+                    f"{_pct(lo, 0)} to {_pct(hi, 0)}",
+                    _pct(sc["coverage"], 0),
+                    e1["gates"][f"coverage_{y}"],
+                )
+            )
+        gates.append(
+            gate(
+                "E1",
+                "Nu(x) median relative L2 error",
+                f"<= {_pct(t.field_rel_l2_median, 0)}",
+                _pct(e1["field"]["rel_l2_median"], 2),
+                e1["gates"]["field_rel_l2"],
+            )
+        )
+        s["e1"] = {k: v for k, v in e1.items() if k not in ("field",)}
+        s["e1"]["field"] = {
+            k: e1["field"][k] for k in ("n_modes", "retained", "rel_l2_median", "rel_l2_max")
+        }
+    if e2:
+        s["e2"] = {
+            "flow_pod": [
+                {k: r[k] for k in ("label", "x", "n_modes", "energy_fraction")}
+                for r in e2["flow_pod"]["runs"]
+            ],
+            "powerlaw": e2["powerlaw"],
+            "field_pca": e2.get("field_pca"),
+        }
+    if e3:
+        s["e3"] = {
+            "splits": [
+                {k: v for k, v in sp.items() if not isinstance(v, list) or k == "pl_exponents"}
+                for sp in e3["splits"]
+            ]
+        }
+    if e4:
+        s["e4"] = {}
+        for kind in ("a", "b"):
+            f = e4[kind]
+            gates.append(
+                gate(
+                    "E4",
+                    f"front ({kind}) CFD checks within GP 95% or 5%",
+                    "4 of 4",
+                    f"{sum(r['ok'] for r in f['check']['rows'])} of {len(f['check']['rows'])}",
+                    f["check"]["pass"],
+                )
+            )
+            s["e4"][kind] = {
+                "n_front": len(f["front_x"]),
+                "n_candidates": f["n_candidates"],
+                "check": f["check"]["rows"],
+                "pass": f["check"]["pass"],
+                "front_summary": _front_summary(f),
+            }
+    if e5:
+        s["e5"] = e5
+    s["gates"] = gates
+    return s
+
+
+def _front_summary(f: dict[str, Any]) -> dict[str, Any]:
+    """Ranges of the inputs on the mean front and on its likely part (P >= 0.5)."""
+    X = np.array(f["front_x"])
+    p = np.array(f["front_prob"])
+    likely = X[p >= 0.5] if np.any(p >= 0.5) else X
+    return {
+        "Re": [float(X[:, 0].min()), float(X[:, 0].max())],
+        "L0_d": [float(X[:, 1].min()), float(X[:, 1].max())],
+        "H_d": [float(X[:, 2].min()), float(X[:, 2].max())],
+        "likely_H_d_median": float(np.median(likely[:, 2])),
+        "likely_L0_d_median": float(np.median(likely[:, 1])),
+        "n_likely": int(np.sum(p >= 0.5)),
+    }
+
+
+def runtime_table(paths: Paths) -> list[dict[str, Any]]:
+    """Measured wall times of the CFD runs by split."""
+    try:
+        df = load_runs(
+            paths,
+            ("train", "holdout", "snapshot", "added1", "added2", "check_a", "check_b"),
+            converged_only=False,
+        )
+    except (FileNotFoundError, ValueError):
+        return []
+    df = df[df["ok"].astype(bool)]
+    rows = []
+    for split, g in df.groupby("split", sort=False):
+        w = g["wall_time"].to_numpy() / 60
+        rows.append(
+            {
+                "split": split,
+                "n": len(g),
+                "median_min": float(np.median(w)),
+                "max_min": float(np.max(w)),
+                "total_h": float(np.sum(w) / 60),
+            }
+        )
+    return rows
+
+
+def _snapshots(cfg: Config, paths: Paths) -> list[dict[str, Any]]:
+    sim = make_sim(cfg, paths)
+    out = []
+    for label, x in zip(cfg.snapshots.labels, cfg.snapshots.designs, strict=True):
+        p = sim.snapshot_path(sim.cache_key(tuple(x)))
+        if not p.exists():
+            continue
+        z = np.load(p)
+        dm = to_dimensional(*x, cfg.geometry.d, cfg.fluid.nu)
+        out.append(
+            {
+                "label": f"{label} (Re {x[0]:g})",
+                "xy": z["xy"],
+                "phases": z["phases"],
+                "omega": z["omega"],
+                "T": z["T"],
+                "U0": dm.U0,
+                "f": dm.f,
+                "T_inf": cfg.fluid.T_inf_C + KELVIN_OFFSET,
+                "dT": cfg.fluid.dT_strip,
+            }
+        )
+    return out
+
+
+def make_figures(cfg: Config, paths: Paths) -> list[Path]:
+    plotting.style()
+    out, dpi = paths.figures, cfg.plotting.dpi
+    made: list[Path] = []
+    setup = {
+        "half_width_d": cfg.geometry.half_width_d,
+        "slot_length_d": cfg.geometry.slot_length_d,
+        "strip_width_d": cfg.geometry.strip_width_d,
+    }
+    made += plotting.fig_schematic(setup, out, dpi)
+    if paths.backend == "openfoam":
+        snaps = _snapshots(cfg, paths)
+        if snaps:
+            made += plotting.fig_snapshots(
+                snaps, cfg.geometry.d, cfg.plotting.n_snapshot_phases, out, dpi
+            )
+    if (e0 := _maybe(paths.result("e0", "e0.json"))) is not None:
+        made += plotting.fig_verification(e0, to_dict(cfg.targets), out, dpi)
+    if (e1 := _maybe(paths.result("e1", "e1.json"))) is not None:
+        made += plotting.fig_surrogates(e1, out, dpi)
+    if (e2 := _maybe(paths.result("e2", "e2.json"))) is not None:
+        mp = paths.result("e2", "pod_modes.npz")
+        modes = dict(np.load(mp)) if mp.exists() else None
+        made += plotting.fig_interpret(
+            e2, modes, cfg.geometry.d, cfg.flow_pod.n_modes_plot, out, dpi
+        )
+    if (e3 := _maybe(paths.result("e3", "e3.json"))) is not None:
+        made += plotting.fig_generalization(e3, out, dpi)
+    if (e4 := _maybe(paths.result("e4", "e4.json"))) is not None:
+        made += plotting.fig_pareto(e4, out, dpi)
+    if (e5 := _maybe(paths.result("e5", "e5.json"))) is not None:
+        made += plotting.fig_sensitivity(e5, out, dpi)
+    return made
+
+
+def _env() -> jinja2.Environment:
+    env = jinja2.Environment(
+        loader=jinja2.FileSystemLoader(
+            str(Path(__file__).resolve().parents[2] / "docs" / "templates")
+        ),
+        undefined=jinja2.StrictUndefined,
+        keep_trailing_newline=True,
+        trim_blocks=True,
+        lstrip_blocks=True,
+    )
+
+    def fmt(spec: str):
+        return lambda v: "n/a" if v is None or not math.isfinite(v) else format(v, spec)
+
+    env.filters["f0"] = fmt(".0f")
+    env.filters["f1"] = fmt(".1f")
+    env.filters["f2"] = fmt(".2f")
+    env.filters["f3"] = fmt(".3f")
+    env.filters["g"] = fmt("g")
+    env.filters["g3"] = fmt(".3g")
+    env.filters["pct"] = lambda v: _pct(v, 0)
+    env.filters["pct1"] = lambda v: _pct(v, 1)
+    env.filters["pct2"] = lambda v: _pct(v, 2)
+    env.filters["sci"] = fmt(".1e")
+    return env
+
+
+def render_docs(repo: Path, s: dict[str, Any]) -> dict[str, str]:
+    """Rendered text of each generated document (path relative to the repo)."""
+    env = _env()
+    tdir = repo / "docs" / "templates"
+    out = {}
+    for rel, tpl in TEMPLATES.items():
+        if (tdir / tpl).exists():
+            out[rel] = env.get_template(tpl).render(s=_none_to_nan(s))
+    return out
+
+
+def _none_to_nan(obj: Any) -> Any:
+    if isinstance(obj, dict):
+        return {k: _none_to_nan(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_none_to_nan(v) for v in obj]
+    if obj is None:
+        return float("nan")
+    return obj
+
+
+def run(cfg: Config, paths: Paths) -> dict[str, Any]:
+    s = build_summary(cfg, paths)
+    s["runtime_table"] = runtime_table(paths)
+    made = make_figures(cfg, paths)
+    s["figures"] = sorted(p.name for p in made)
+    summary_path = paths.results / (
+        "summary.json" if paths.backend == "openfoam" else f"summary_{paths.backend}.json"
+    )
+    write_json(summary_path, s)
+    if paths.backend == "openfoam":
+        for rel, text in render_docs(paths.repo, read_json(summary_path)).items():
+            (paths.repo / rel).write_text(text)
+    return s
+
+
+# Result-like numbers typed into a template outside a placeholder: decimals,
+# percentages, and numbers followed by a unit.
+NUM_RE = re.compile(r"(?<![\w.^])\d+\.\d+|(?<![\w.^])\d+(?:\.\d+)?\s*(?:%|K\b|min\b|h\b)")
+
+
+def check_docs(paths: Paths) -> list[str]:
+    """Problems found; empty if the generated documents match results/summary.json."""
+    problems = []
+    sp = paths.results / "summary.json"
+    if not sp.exists():
+        return ["results/summary.json does not exist; run `make report` first"]
+    s = read_json(sp)
+    for rel, text in render_docs(paths.repo, s).items():
+        p = paths.repo / rel
+        if not p.exists():
+            problems.append(f"{rel} is missing")
+        elif p.read_text() != text:
+            problems.append(f"{rel} differs from its rendering with results/summary.json")
+    tdir = paths.repo / "docs" / "templates"
+    for tpl in TEMPLATES.values():
+        tp = tdir / tpl
+        if not tp.exists():
+            continue
+        body = tp.read_text().split("## References")[0]
+        stripped = re.sub(r"\{\{.*?\}\}|\{%.*?%\}|\{#.*?#\}", " ", body, flags=re.S)
+        stripped = re.sub(r"\]\([^)]*\)", "]", stripped)  # link targets
+        stripped = re.sub(r"`[^`]*`", " ", stripped)  # code spans
+        for line in stripped.splitlines():
+            for m in NUM_RE.finditer(line):
+                problems.append(
+                    f"{tpl}: number '{m.group()}' typed outside a placeholder: {line.strip()[:90]}"
+                )
+    return problems

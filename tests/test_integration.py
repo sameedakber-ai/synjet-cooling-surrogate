@@ -4,6 +4,7 @@ import time
 
 import numpy as np
 
+from sjc import report
 from sjc.experiments import (
     campaign,
     e0_verify,
@@ -41,4 +42,8 @@ def test_pipeline_analytic(fast_cfg, tmp_path):
         assert f["check"]["pass"]
     e5 = e5_sensitivity.run(fast_cfg, paths)
     assert np.argmax(e5["Nu_avg"]["ST"]) == 0  # Re dominates the analytic Nu
+    s = report.run(fast_cfg, paths)
+    assert {g["status"] for g in s["gates"]} <= {"pass", "FAIL", "n/a"}
+    assert (tmp_path / "results" / "figures" / "fig7_pareto.png").exists()
+    assert (tmp_path / "results" / "summary_analytic.json").exists()
     assert time.perf_counter() - t0 < 120
