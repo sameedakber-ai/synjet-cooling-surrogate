@@ -1,0 +1,145 @@
+# Methods
+
+All numbers used by the code are in `configs/default.yaml`. Every choice not
+fixed by the specification, and every deviation, is in `docs/DECISIONS.md`.
+
+## 1. Problem
+
+A two-dimensional (planar) synthetic jet issues from a slot of width d = 1 mm
+in an orifice plate and impinges on a parallel target wall a distance H away.
+A strip of width w = 4d on the target wall, centred under the slot, is held at
+T_h = T_inf + 20 K; the rest of the target wall, the orifice plate and the
+slot walls are adiabatic. The domain spans |x| <= 20d; its lateral ends are
+open to ambient air at total pressure zero and T_inf = 25 degC.
+
+The actuator cavity and diaphragm are not modelled. A uniform velocity
+u(t) = U_max sin(2 pi f t) normal to the inlet is prescribed at the bottom of
+a slot channel of length 5d, so the net mass flux over a cycle is zero.
+
+### Dimensionless groups
+
+- U0 = U_max / pi = L0 f, the stroke length per period, with L0 = U_max / (pi f)
+  the fluid column blown out per cycle (Smith and Glezer 1998).
+- Reynolds number Re = U0 d / nu, in [100, 1000].
+- Dimensionless stroke length L0/d = U0 / (f d), in [5, 30].
+- Jet-to-wall spacing H/d, in [2, 12].
+- Derived: Strouhal number Sr = f d / U0 = d / L0, and Stokes number
+  S = (2 pi f d^2 / nu)^(1/2) = (2 pi Re / (L0/d))^(1/2).
+- Prandtl number Pr = nu / alpha = 0.71 (air), held fixed.
+
+**Formation criterion.** Holman et al. (2005) give 1/Sr = Re_Ubar / S^2 > K,
+with Ubar = 2 U0 the exit velocity averaged over the blowing half-cycle and
+K about 1 for slot jets. In the variables above this is L0/d > pi K. The
+whole box satisfies it; the ratio is reported for every run.
+
+### Outputs
+
+- Nu_avg: cycle- and strip-averaged Nusselt number, Nu = q d / (k (T_h - T_inf)),
+  with q the wall heat flux into the fluid.
+- Nu_0: cycle-averaged local Nusselt number at x = 0.
+- Nu(x): cycle-averaged local Nusselt number on 81 points over the strip,
+  |x| <= 2d (zero by definition on the adiabatic wall outside the strip).
+- P_hyd: time-averaged power per unit span delivered to the fluid at the slot
+  inlet, P_hyd = -integral of (p + rho |u|^2 / 2) u . n dA, with n the outward
+  normal; P* = P_hyd / (rho U0^3 d).
+
+## 2. CFD model
+
+OpenFOAM 12, `foamRun -solver incompressibleFluid`, laminar, constant
+properties. Temperature is a passive scalar, solved after each time step by
+the `scalarTransport` function object with diffusivity nu / Pr. This is the
+constant-property problem with negligible viscous heating (Eckert number
+Ec -> 0). It was preferred to the compressible `fluid` solver, whose energy
+equation contains kinetic-energy terms without viscous dissipation, which at
+Re = 1000 (Ec about 0.1) would make Nu depend on Ec.
+
+Discretisation: second-order backward time stepping, PISO with two pressure
+correctors, linear-upwind convection for velocity and temperature, central
+differences elsewhere, adaptive time step at a maximum Courant number
+(0.5 or 0.25).
+
+Mesh: block-structured, symmetric about x = 0, with uniform cells of size
+d/n_slot across the slot and the strip (|x| <= 2d), geometric growth (ratio at
+most 1.1) outward, and refinement to 0.25 d/n_slot at the target wall
+(`src/sjc/mesh.py`). Levels n_slot = 12, 18, 27.
+
+Wall heat flux: the strip integral of grad(T) . S, whose normal component is
+the patch snGrad. The local profile uses the per-cycle mean of the same field
+(`fieldAverage`), averaged over the last five cycles.
+
+Run protocol (`src/sjc/simulators/openfoam.py`): the solver is advanced one
+period per call. After each call the cycle-mean strip Nusselt number is
+computed. The run stops when its last three successive relative changes are
+each below 1%, after at least 15 cycles; runs that reach 60 cycles are flagged
+and excluded from fitting. Outputs are averaged over the last five cycles.
+
+## 3. Verification (E0)
+
+1. **Thermal setup.** Fully developed laminar flow between parallel
+   isothermal plates (parabolic inlet profile, Re_Dh = 200, Peclet 142, both
+   walls at T_h). Nu_Dh = q Dh / (k (T_w - T_b)) at 10 and 15 gaps from the
+   inlet, against 7.541 (Shah and London 1978). Same solver, scalar transport
+   and flux extraction as the jet case.
+2. **Mesh and time step** at the box centre (Re = 316.2, L0/d = 17.5,
+   H/d = 7). The cheapest setting whose change to the next finer one is below
+   3% (Nu_avg), 5% (Nu_0) and 3% (P*) is used for the campaign.
+3. **Conservation.** Net slot mass flux over a cycle against the blown volume;
+   strip heat input against the heat leaving through the open boundaries over
+   the averaging window (the closure including stored heat is also reported).
+4. **Corners and centre** of the box: runtime, periodic convergence, jet
+   formation, and the trend of Nu_avg with Re at fixed L0/d and H/d.
+
+## 4. Design and surrogates (E1)
+
+40 scrambled Sobol points over (log10 Re, L0/d, H/d) for training and 12 from
+a different seed for the holdout. Gaussian processes (constant times Matern
+5/2 with one length scale per input, plus white noise; maximum marginal
+likelihood with restarts) model log Nu_avg, log Nu_0 and log P*. Inputs are
+scaled with the fixed box, outputs standardised.
+
+Field surrogate: principal components (POD) of the Nu(x) profiles, keeping the
+fewest modes that carry at least 99% of the variance, with one GP per
+retained coefficient. Its variance is the sum over modes of the coefficient
+variance times the squared mode.
+
+Gates on the holdout: R^2 >= 0.95 for each scalar (original scale), median
+relative L2 error of Nu(x) <= 5%, and 90% interval coverage between 75% and
+100%. If a gate fails, 8 points are added where the summed predictive variance
+is largest and the models refitted, at most twice.
+
+## 5. Interpretation (E2)
+
+- Snapshot POD (method of snapshots) of the velocity field over 32 phases of
+  one cycle in the periodic state, for three runs (Re = 125, 316.2, 800 at
+  L0/d = 17.5, H/d = 7), over |x| <= 8d, with cell areas as weights. Reported:
+  energy against mode number, modes for 90% and 99%, and the first four
+  modes.
+- Power law Nu_avg = C Re^a (L0/d)^b (H/d)^c by least squares in log space on
+  the training runs, with t-based 95% intervals of the exponents and the
+  holdout R^2. The exponent a is compared with 0.5, the laminar stagnation-flow
+  value (Nu ~ Re^(1/2)).
+
+## 6. Generalisation (E3)
+
+Leave-one-condition-out on the training runs: train on H/d <= 8 and test on
+H/d > 8; train on Re <= 500 and test on Re > 500. For each: RMSE of the GP and
+of the power law on the held-out region, and the GP 90% coverage there.
+
+## 7. Multi-objective design (E4)
+
+GP means on a 41^3 grid over (log10 Re, L0/d, H/d). Front (a): maximise Nu_avg,
+minimise P*. Front (b): maximise Nu_avg, minimise Pi = P* Re^3 =
+P_hyd d / (rho nu^3), which is proportional to the dimensional power for a
+fixed fluid and slot width. For each front, grid points that could be
+non-dominated within three standard deviations are kept as candidates, 200
+joint posterior samples of the two GPs are drawn there, and the probability
+of Pareto-optimality is the fraction of samples in which a candidate is
+non-dominated. Four points spread along each mean front are run with fresh
+CFD. Gate: CFD Nu_avg and P* each inside the GP 95% predictive interval or
+within 5% of the GP median.
+
+## 8. Sensitivity (E5)
+
+Sobol first-order (S1) and total (ST) indices of Nu_avg and P* (GP means), over
+the box with log10 Re uniform, by the Saltelli scheme in SALib with
+N = 4096 base samples and bootstrap confidence intervals.
