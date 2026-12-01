@@ -17,3 +17,141 @@ from it, is listed here with the reason. Entries are in the order they were made
   single core; 3 concurrent serial runs were used instead, by the author's choice.
 - **Git and GitHub.** Commits use the author's configured git identity. The
   repository is created private under the authenticated GitHub account.
+
+## Solver and formulation
+
+- **OpenFOAM version.** OpenFOAM 12 (openfoam.org), build `12-86e126a7bc4d`,
+  installed at `/opt/openfoam12`. Keywords were checked against the installed
+  sources: `scalarTransport` (`src/functionObjects/solvers`), the `grad`
+  function object and `gaussGrad::correctBoundaryConditions` (the normal
+  component of the patch gradient equals the patch snGrad), `surfaceFieldValue`
+  operations `sum` with `weightField` and `areaNormalIntegrate`, `fieldAverage`
+  with `restartOnRestart`, `fixedProfile` with the `polynomial` Function1
+  (coefficients in increasing order of exponent), and the `sine` Function1.
+- **Solver choice: incompressible flow with temperature as a passive scalar**
+  (`foamRun -solver incompressibleFluid`, laminar, plus the `scalarTransport`
+  function object with constant diffusivity nu / Pr), instead of the preferred
+  `foamRun -solver fluid`. Reason: the energy equation of the `fluid` module
+  (`applications/modules/fluid/thermophysicalPredictor.C`) always contains the
+  kinetic-energy terms ddt(rho K) + div(phi K) and has no viscous-dissipation
+  term. At Re = 1000 with d = 1 mm in air the peak slot velocity is about
+  47 m/s, so the Eckert number U_max^2 / (cp dT) is about 0.11 for dT = 20 K.
+  The computed Nu would then depend on Ec as well as on (Re, L0/d, H/d, Pr),
+  which breaks the three-parameter non-dimensional description, and the
+  kinetic-energy terms without dissipation are not a consistent model of
+  viscous heating either. The passive-scalar formulation is exactly the
+  constant-property, Ec -> 0 problem. It passed the same E0 checks, including
+  the channel-flow Nusselt check (see E0 results). The wall heat flux is taken
+  from the patch integral of grad(T) . S, which uses the same snGrad as a
+  `wallHeatFlux` evaluation would.
+- **Restarts.** The solver is advanced one period per call (`startFrom
+  latestTime`), which lets the driver test the periodic criterion after each
+  cycle and lets `fieldAverage` (with `restartOnRestart`) produce exact
+  per-cycle means of grad(T). Old-time fields (`U_0`, `phi_0`, `T_0`) are
+  written, so the second-order `backward` scheme restarts without loss of order.
+- **Numerics.** PISO (one outer corrector, two pressure correctors),
+  `backward` time scheme, `linearUpwind` convection for U and T, Gauss linear
+  gradients, adaptive time step with a maximum Courant number (E0 time-step
+  levels 0.5 and 0.25) and a cap of 1/400 of the period. Tolerances: p 1e-6
+  (relTol 0.05, final 0), U 1e-7, T 1e-8. The tolerances were loosened from a
+  first draft (p 1e-7, U 1e-9, T 1e-10) after a timing test showed 20% lower
+  cost; their effect is covered by the conservation checks.
+- **Air properties** at 25 degC: nu = 1.562e-5 m^2/s, rho = 1.184 kg/m^3,
+  cp = 1007 J/(kg K), Pr = 0.71 as specified, so k = rho cp nu / Pr. Because
+  T is a passive scalar, Nu and P* do not depend on rho, cp or k.
+
+## Non-dimensional definitions
+
+- **U0.** The specification describes U0 as "the time-averaged blowing velocity
+  over the ejection half-cycle" but gives U0 = U_max / pi. These disagree: the
+  average over the ejection half-cycle is 2 U_max / pi. The formula was used:
+  U0 = U_max / pi = L0 f, the stroke length per period (Smith and Glezer 1998).
+  Then L0 = U_max / (pi f) is exactly the blown column length and L0/d = U0 / (f d).
+- **Formation criterion.** Holman et al. (2005), AIAA J. 43(10) 2110-2116,
+  Eqs. 1 to 8, checked against the full text: a jet forms if
+  1/Sr = Re_Ubar / S^2 > K, where Re_Ubar uses Ubar, the exit velocity averaged
+  over the blowing half-cycle (Ubar = 2 U0), S = sqrt(omega d^2 / nu), and
+  d is the slot width for 2D jets. K is about 1 for 2D jets (0.16 for
+  axisymmetric jets); K = 1 is used. With these definitions
+  Re_Ubar / S^2 = (L0/d) / pi, so the criterion is L0/d > pi, and every point of
+  the box (L0/d >= 5) satisfies it. Using U0 instead of Ubar would halve the
+  ratio; this was avoided.
+- **Actuation power.** P_hyd = -(rho / depth) <sum over slot-inlet faces of
+  phi (p + |U|^2 / 2)>, with kinematic pressure p, face flux phi positive out of
+  the domain, and the average taken over the averaging window. It is the net
+  rate of work done on the fluid by the prescribed inlet (pressure work plus
+  kinetic-energy flux). P* = P_hyd / (rho U0^3 d).
+- **Pressure reference.** The lateral boundaries are at total pressure 0
+  (ambient). Because the net slot flux over a cycle is zero to within 1e-6 of
+  the stroke volume, a constant pressure offset does not change P_hyd.
+
+## Outputs
+
+- **Nu(x) grid over the heated strip only.** The specification asks for Nu(x)
+  over |x| <= 10d. The target wall outside the strip (|x| > 2d) is adiabatic,
+  so the local Nusselt number there is zero by definition. The 81-point grid
+  therefore spans the strip, |x| <= 2d (spacing d/20). Face values are
+  interpolated linearly; the two grid points at the strip edges take the value
+  of the outermost face centre (half a cell inside the edge), so the
+  leading-edge singularity of an isothermal strip is not represented.
+- **Nu_0** is the cycle-averaged local Nusselt number interpolated to x = 0.
+- **Periodic criterion.** "Changes by less than 1% over 3 consecutive cycles"
+  is read as: the last three successive relative changes of the cycle-mean
+  strip Nusselt number are each below 1%, with at least 15 and at most 60
+  cycles. Outputs are averaged over the last 5 cycles.
+- **Energy balance.** Heat entering through the strip against heat leaving
+  through all open boundaries (slot inlet and lateral sides; advection relative
+  to T_inf plus diffusion), over the averaging window, as specified. The
+  closure including the change of stored heat is reported as well.
+- **Snapshots.** After the periodic state is reached, the three representative
+  runs are continued for one further cycle, and its 32 phases are written. The
+  scalar results of these runs are those of the averaging window, not of the
+  snapshot cycle. Snapshots are stored for |x| <= 8d only (the flow-POD window).
+- **Representative runs:** Re = 125, 316.2 and 800 at L0/d = 17.5, H/d = 7
+  (the box centre in L0/d and H/d). The mid-range point of E0 is the box
+  centre in (log10 Re, L0/d, H/d), Re = 316.2.
+
+## Mesh
+
+- Block-structured, seven blocks across the gap and one in the slot channel,
+  with block edges at x = +-d/2, +-2d (strip edges) and +-10d. Sizes scale with
+  n_slot, the number of cells across the slot: uniform cells d/n_slot for
+  |x| <= 2d, growth (ratio at most 1.1) to 4 d/n_slot by |x| = 10d and to 0.6d
+  at |x| = 20d; in the gap d/n_slot at the orifice plate, at most 2 d/n_slot in
+  the core, and 0.25 d/n_slot at the target wall. Levels: coarse 12, medium 18,
+  fine 27 cells across the slot (ratio 1.5).
+- **E0 study layout.** The three meshes are run at the coarser time-step level
+  (Co 0.5), and the coarse and medium meshes also at Co 0.25. The fine mesh at
+  Co 0.25 was not run: its estimated cost (about 4 to 5 hours) is out of
+  proportion to the budget, and it is needed only if the fine mesh were chosen.
+
+## Surrogates and analyses
+
+- Scalar GPs model log Nu_avg, log Nu_0 and log P* on z = (log10 Re, L0/d, H/d),
+  with inputs scaled by the fixed box. Holdout R^2 is computed on the original
+  scale with the back-transformed median exp(mean); interval coverage is
+  computed in log space (identical after the monotone transform).
+- Coverage is gated for each scalar separately (12 holdout points each); the
+  estimate is coarse (one point is 8.3 percentage points).
+- **Adding points.** The batch of 8 points maximises the summed standardised
+  latent variance of the three scalar GPs over 4096 Sobol candidates, picked
+  greedily with each pick appended at its predicted mean and fixed
+  hyperparameters (the variance does not depend on the values).
+- **E3** uses the training-design runs only (including any added points), split
+  by the condition; the holdout runs are not used.
+- **E4, two fronts, fixed before the campaign.** The specified front, Nu_avg
+  against P*, is computed and checked as specified. P* = P_hyd / (rho U0^3 d)
+  removes the U0^3 growth of power with Re, so at fixed fluid and slot width a
+  low P* can still mean a large dimensional power. A second front, Nu_avg
+  against Pi = P* Re^3 = P_hyd d / (rho nu^3), which is proportional to the
+  dimensional power for a fixed fluid and slot, is computed and checked the
+  same way (4 more CFD runs). Both use the same two GPs (log Pi = log P* +
+  3 ln(10) log10 Re exactly).
+- **E4 candidates.** The 41^3 grid is screened to points that could be
+  non-dominated within three standard deviations (at most 2000, plus the mean
+  front); the joint posterior samples are drawn at these candidates only.
+- **E4 check intervals** use the GP predictive distribution including the
+  fitted noise.
+- **References.** "Rasmussen and Williams (2006)" is read as the book
+  *Gaussian Processes for Machine Learning* (MIT Press); no synthetic-jet paper
+  by these authors was found.
