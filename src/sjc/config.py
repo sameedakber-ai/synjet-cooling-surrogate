@@ -138,6 +138,7 @@ class ChannelConfig:
 @dataclass(frozen=True)
 class VerificationConfig:
     mid_point: list[float]
+    periodic_point: list[float]
     mesh_levels: list[str]
     time_levels: list[str]
     corner_re: list[float]

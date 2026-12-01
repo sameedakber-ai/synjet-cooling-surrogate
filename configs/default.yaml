@@ -84,6 +84,7 @@ channel:                     # E0 thermal check: laminar flow between isothermal
 
 verification:
   mid_point: [316.2, 17.5, 7.0]          # (Re, L0/d, H/d) for the mesh and time-step study
+  periodic_point: [316.2, 17.5, 2.0]     # post hoc: noise-free repeat of the study (DECISIONS)
   mesh_levels: [coarse, medium]          # fine level not run (docs/DECISIONS.md)
   time_levels: [co05, co025]
   corner_re: [100.0, 1000.0]

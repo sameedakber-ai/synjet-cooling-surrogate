@@ -231,3 +231,20 @@ from it, is listed here with the reason. Entries are in the order they were made
   required (chosen against the next finer) is coarse against medium. The study
   therefore has two meshes, not three, and the time-step comparison is made on
   the coarse mesh.
+
+## E0 mesh and time step: periodic-point repeat (post hoc)
+
+- **Observation.** At the specified mid point the flow is aperiodic, and each
+  run's 15-cycle window mean carries a standard error of about 2% to 3% (Nu_avg,
+  P*) and 3% to 4% (Nu_0). The first comparison of Co 0.5 and Co 0.25 on the
+  coarse mesh gave differences of 2.2% (Nu_avg), 3.2% (Nu_0) and 9.5% (P*),
+  about 2.3 standard errors for P*. Such a comparison cannot separate
+  discretisation error from sampling noise at the size of the targets.
+- **Addition (post hoc, decided after seeing these numbers).** The same study
+  (coarse and medium mesh at Co 0.5, coarse mesh at Co 0.25) is repeated at
+  Re = 316.2, L0/d = 17.5, H/d = 2, where a probe showed a strictly periodic
+  state. The specified mid-point gates are still evaluated and reported as
+  specified. The production setting is chosen by the specified rule applied to
+  the periodic point, where the differences are free of sampling noise. Both
+  are reported; the limitation that the periodic point has a small spacing
+  (H/d = 2) is stated with the results.

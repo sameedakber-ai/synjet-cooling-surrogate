@@ -98,9 +98,12 @@ def corner_points(cfg: Config) -> list[list[float]]:
 def prefetch(cfg: Config, paths: Paths) -> None:
     """Run every E0 case in one parallel batch (the costliest first); later steps
     read them from the cache. Duplicate cases (same cache key) are run once."""
-    x_mid = tuple(cfg.verification.mid_point)
     jobs, seen = [], set()
-    cands = [(make_sim(cfg, paths, CaseVariant(m, t)), x_mid) for m, t in mesh_settings(cfg)]
+    cands = [
+        (make_sim(cfg, paths, CaseVariant(m, t)), tuple(pt))
+        for pt in (cfg.verification.mid_point, cfg.verification.periodic_point)
+        for m, t in mesh_settings(cfg)
+    ]
     cands.sort(
         key=lambda c: (
             -cfg.mesh.levels[c[0].variant.mesh].n_slot
@@ -118,9 +121,9 @@ def prefetch(cfg: Config, paths: Paths) -> None:
     run_jobs(jobs, cfg.openfoam.n_workers, cfg.openfoam.max_retries, paths.runs / "logs")
 
 
-def mesh_study(cfg: Config, paths: Paths) -> dict[str, Any]:
+def mesh_study(cfg: Config, paths: Paths, point: list[float]) -> dict[str, Any]:
     v = cfg.verification
-    x = np.array([v.mid_point])
+    x = np.array([point])
     t_coarse, t_fine = v.time_levels
     settings = mesh_settings(cfg)
     sims = [make_sim(cfg, paths, CaseVariant(m, t)) for m, t in settings]
@@ -152,7 +155,7 @@ def mesh_study(cfg: Config, paths: Paths) -> dict[str, Any]:
     chosen_time = t_coarse if time_pass else t_fine
     mesh_ok = any(c["pass"] for c in mesh_changes)
     return {
-        "point": list(v.mid_point),
+        "point": list(point),
         "rows": rows,
         "mesh_changes": mesh_changes,
         "time_change": time_change,
@@ -215,7 +218,14 @@ def run(cfg: Config, paths: Paths) -> dict[str, Any]:
     else:
         out["channel"] = None
     prefetch(cfg, paths)
-    out["mesh"] = mesh_study(cfg, paths)
+    out["mesh"] = mesh_study(cfg, paths, cfg.verification.mid_point)
+    # post hoc (docs/DECISIONS.md): the same study at a point where the flow is
+    # periodic, free of the sampling noise of the aperiodic mid point; it sets
+    # the production choice
+    out["mesh_periodic"] = mesh_study(cfg, paths, cfg.verification.periodic_point)
+    out["chosen_mesh"] = out["mesh_periodic"]["chosen_mesh"]
+    out["chosen_time"] = out["mesh_periodic"]["chosen_time"]
+    out["matches_production"] = out["mesh_periodic"]["matches_production"]
     out["corners"] = corners(cfg, paths)
     write_json(paths.result("e0", "e0.json"), out)
     log.info(
