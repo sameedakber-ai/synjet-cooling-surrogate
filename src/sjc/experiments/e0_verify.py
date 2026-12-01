@@ -149,8 +149,11 @@ def mesh_study(cfg: Config, paths: Paths, point: list[float]) -> dict[str, Any]:
     chosen_mesh = next((c["coarse"] for c in mesh_changes if c["pass"]), v.mesh_levels[-1])
     time_change = None
     time_pass = False
-    if (chosen_mesh, t_fine) in res and res[(chosen_mesh, t_fine)] and res[(chosen_mesh, t_coarse)]:
-        time_change = rel_change(res[(chosen_mesh, t_coarse)], res[(chosen_mesh, t_fine)])
+    # time-step check on the chosen mesh if it was run at both levels, else on
+    # the production mesh
+    tm = chosen_mesh if (chosen_mesh, t_fine) in res else cfg.mesh.production
+    if (tm, t_fine) in res and res[(tm, t_fine)] and res[(tm, t_coarse)]:
+        time_change = rel_change(res[(tm, t_coarse)], res[(tm, t_fine)])
         time_pass = passes(time_change, cfg)
     chosen_time = t_coarse if time_pass else t_fine
     mesh_ok = any(c["pass"] for c in mesh_changes)
@@ -159,6 +162,7 @@ def mesh_study(cfg: Config, paths: Paths, point: list[float]) -> dict[str, Any]:
         "rows": rows,
         "mesh_changes": mesh_changes,
         "time_change": time_change,
+        "time_mesh": tm,
         "time_pass": time_pass,
         "chosen_mesh": chosen_mesh,
         "chosen_time": chosen_time,
