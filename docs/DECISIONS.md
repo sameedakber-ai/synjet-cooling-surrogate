@@ -248,3 +248,18 @@ from it, is listed here with the reason. Entries are in the order they were made
   the periodic point, where the differences are free of sampling noise. Both
   are reported; the limitation that the periodic point has a small spacing
   (H/d = 2) is stated with the results.
+
+## Production mesh: coarse, by the author's decision
+
+- At the periodic point (Re = 316.2, L0/d = 17.5, H/d = 2), coarse against
+  medium mesh at Co 0.5: Nu_avg 1.4%, Nu_0 9.7%, P* 1.8%. Coarse mesh, Co 0.5
+  against Co 0.25: Nu_avg 0.03%, Nu_0 1.2%, P* 0.2%. The coarse mesh therefore
+  fails the Nu_0 target (5%) and passes the others; the time step passes.
+- The specified rule (cheapest setting that passes) would select the medium
+  mesh. Its cost per run is 1.6 to 2.7 times that of the coarse mesh, which
+  would put the campaign alone at about 11 to 17 hours, and the medium mesh
+  itself could not be checked (the fine mesh was not run). The author chose the
+  coarse mesh for the campaign. Consequence, stated with the results: Nu_avg and
+  P* are verified to within the targets at the periodic point; Nu_0 carries a
+  mesh error of the order of 10%, and conclusions about Nu_0 are qualified
+  accordingly.
