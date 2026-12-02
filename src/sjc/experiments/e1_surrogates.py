@@ -42,8 +42,10 @@ from sjc.surrogates.gp import GP, length_scales
 log = logging.getLogger(__name__)
 
 
-def train_splits(cfg: Config) -> tuple[str, ...]:
-    return ("train", *(f"added{k + 1}" for k in range(cfg.design.max_add_rounds)))
+def train_splits(cfg: Config, rounds: int | None = None) -> tuple[str, ...]:
+    """Splits of the training set after ``rounds`` addition rounds (all by default)."""
+    n = cfg.design.max_add_rounds if rounds is None else rounds
+    return ("train", *(f"added{k + 1}" for k in range(n)))
 
 
 def fit_scalar_gps(cfg: Config, df: pd.DataFrame) -> dict[str, GP]:
@@ -65,6 +67,16 @@ def fit_field(cfg: Config, paths: Paths, df: pd.DataFrame) -> FieldPODGP:
 
 def r2(y: np.ndarray, pred: np.ndarray) -> float:
     return float(1.0 - np.sum((y - pred) ** 2) / np.sum((y - np.mean(y)) ** 2))
+
+
+SE_COLS = {"Nu_avg": "Nu_avg_se_rel", "Nu_0": "Nu_0_se_rel", "P_star": "P_hyd_se_rel"}
+
+
+def r2_noise_ceiling(y: np.ndarray, se_rel: np.ndarray) -> float:
+    """Post hoc: the expected R^2 of a perfect predictor of the long-time mean,
+    given each test value's own sampling standard error (relative)."""
+    se = np.nan_to_num(np.asarray(se_rel, dtype=float)) * y
+    return float(1.0 - np.sum(se**2) / np.sum((y - np.mean(y)) ** 2))
 
 
 def scalar_metrics(cfg: Config, gp: GP, Z: np.ndarray, y: np.ndarray) -> dict[str, Any]:
@@ -93,6 +105,12 @@ def evaluate(cfg: Config, paths: Paths, train: pd.DataFrame, test: pd.DataFrame)
     gps = fit_scalar_gps(cfg, train)
     Zt = zs(cfg, test)
     scal = {y: scalar_metrics(cfg, gps[y], Zt, test[y].to_numpy()) for y in Y_COLS}
+    for y in Y_COLS:
+        if SE_COLS[y] in test:
+            scal[y]["r2_noise_ceiling_post_hoc"] = r2_noise_ceiling(
+                test[y].to_numpy(), test[SE_COLS[y]].to_numpy()
+            )
+            scal[y]["median_se_rel"] = float(np.nanmedian(test[SE_COLS[y]].to_numpy()))
     field = fit_field(cfg, paths, train)
     grid, Yt = profiles(cfg, paths, test)
     mean, sd = field.predict(Zt)
@@ -164,7 +182,9 @@ def run(cfg: Config, paths: Paths) -> dict[str, Any]:
     rounds = []
     holdout = load_runs(paths, ("holdout",))
     for k in range(cfg.design.max_add_rounds + 1):
-        train = load_runs(paths, train_splits(cfg))
+        # round k uses only the points added in earlier rounds, so that a rerun
+        # repeats the same selections (and finds their CFD results in the cache)
+        train = load_runs(paths, train_splits(cfg, k))
         ev = evaluate(cfg, paths, train, holdout)
         rounds.append({"round": k, "n_train": len(train), "gates": ev["gates"], "pass": ev["pass"]})
         log.info("E1 round %d: n_train=%d pass=%s", k, len(train), ev["pass"])
