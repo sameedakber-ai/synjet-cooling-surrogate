@@ -1,0 +1,25 @@
+{
+  "n_runs": 45,
+  "n_failed": 0,
+  "n_not_converged": 4,
+  "by_split": {
+    "train": {
+      "n": 32,
+      "converged": 30
+    },
+    "holdout": {
+      "n": 10,
+      "converged": 8
+    },
+    "snapshot": {
+      "n": 3,
+      "converged": 3
+    }
+  },
+  "sum_run_wall_s": 58590.62379161501,
+  "max_run_wall_s": 2983.4202942489937,
+  "median_run_wall_s": 1248.9660897519789,
+  "this_call_wall_s": 19401.276627934974,
+  "n_workers": 3,
+  "failures": []
+}
