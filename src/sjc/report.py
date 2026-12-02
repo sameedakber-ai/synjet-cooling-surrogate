@@ -271,6 +271,42 @@ def _front_summary(f: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def regime_stats(paths: Paths) -> dict[str, Any] | None:
+    """Flow regime and run diagnostics over all campaign, added and check runs."""
+    try:
+        df = load_runs(
+            paths,
+            ("train", "holdout", "snapshot", "added1", "added2", "check_a", "check_b"),
+            converged_only=False,
+        )
+    except (FileNotFoundError, ValueError):
+        return None
+    df = df[df["ok"].astype(bool)]
+    ap = df[df["regime"] == "aperiodic"]
+    used = df[df["converged"].astype(bool)]
+    return {
+        "n_runs": len(df),
+        "n_periodic": int((df["regime"] == "periodic").sum()),
+        "n_aperiodic": len(ap),
+        "n_excluded": int(len(df) - len(used)),
+        "aperiodic_cycle_sd_median": float(ap["Nu_avg_cycle_sd_rel"].median()),
+        "aperiodic_cycle_sd_max": float(ap["Nu_avg_cycle_sd_rel"].max()),
+        "aperiodic_se_median": float(ap["Nu_avg_se_rel"].median()),
+        "p_se_median": float(ap["P_hyd_se_rel"].median()),
+        "trend_abs_median": float(used["trend"].abs().median()),
+        "energy_rel_median": float(df["energy_rel"].median()),
+        "energy_rel_max": float(df["energy_rel"].max()),
+        "n_energy_pass": int((df["energy_rel"] < 0.03).sum()),
+        "mass_rel_max": float(df["mass_rel"].max()),
+        "formation_ratio_min": float(df["formation_ratio"].min()),
+        "symmetry_index_median": float(df["symmetry_index"].median()),
+        "periodic_H_d_median": float(df.loc[df["regime"] == "periodic", "H_d"].median()),
+        "aperiodic_H_d_median": float(ap["H_d"].median()),
+        "n_periodic_H_le_3": int(((df["regime"] == "periodic") & (df["H_d"] <= 3)).sum()),
+        "n_H_le_3": int((df["H_d"] <= 3).sum()),
+    }
+
+
 def runtime_table(paths: Paths) -> list[dict[str, Any]]:
     """Measured wall times of the CFD runs by split."""
     try:
@@ -408,6 +444,7 @@ def _none_to_nan(obj: Any) -> Any:
 def run(cfg: Config, paths: Paths) -> dict[str, Any]:
     s = build_summary(cfg, paths)
     s["runtime_table"] = runtime_table(paths)
+    s["regimes"] = regime_stats(paths)
     made = make_figures(cfg, paths)
     s["figures"] = sorted(p.name for p in made)
     summary_path = paths.results / (
