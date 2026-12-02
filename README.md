@@ -195,7 +195,9 @@ make all       # E0 to E5 and the report; parsed CFD results are cached
 ```
 
 Parsed CFD results are committed under `data/processed/`, so `make all` on a
-fresh clone reproduces every number and figure without OpenFOAM. Measured CFD
+fresh clone reproduces every number and figure without OpenFOAM (checked from a
+clean clone with OpenFOAM disabled); only the measured surrogate evaluation
+time changes from run to run. Measured CFD
 wall times (3 concurrent serial runs on a 2-core, 4-thread laptop CPU):
 
 | Split | Runs | Median, min | Max, min | Total, h |
