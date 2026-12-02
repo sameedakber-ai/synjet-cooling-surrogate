@@ -17,6 +17,7 @@ from typing import Any
 
 import jinja2
 import numpy as np
+from scipy.stats import spearmanr
 
 from sjc import plotting
 from sjc.config import KELVIN_OFFSET, Config, to_dict
@@ -25,6 +26,7 @@ from sjc.nondim import to_dimensional
 
 log = logging.getLogger(__name__)
 
+SPACING_SPLIT = 6.0  # H/d dividing small and large spacing in the post hoc regime statistics
 TEMPLATES = {"README.md": "README.md.j2", "docs/RESULTS_SUMMARY.md": "RESULTS_SUMMARY.md.j2"}
 
 
@@ -132,7 +134,7 @@ def build_summary(cfg: Config, paths: Paths) -> dict[str, Any]:
         gates.append(
             gate(
                 "E0",
-                "corners: periodic state reached",
+                "corners: usable (periodic, or trend < 1% per cycle)",
                 "all 9",
                 f"{sum(r.get('converged', False) for r in c['rows'])} of {len(c['rows'])}",
                 c["all_converged"],
@@ -170,7 +172,7 @@ def build_summary(cfg: Config, paths: Paths) -> dict[str, Any]:
         gates.append(
             gate(
                 "CFD",
-                "campaign runs excluded (cycle cap)",
+                "campaign runs excluded (trend test)",
                 "reported",
                 f"{camp['n_not_converged']} of {camp['n_runs']}",
                 None,
@@ -195,7 +197,7 @@ def build_summary(cfg: Config, paths: Paths) -> dict[str, Any]:
             gates.append(
                 gate(
                     "E1",
-                    f"90% coverage {nm} (12 points, coarse)",
+                    f"90% coverage {nm} ({e1['n_test']} points, coarse)",
                     f"{_pct(lo, 0)} to {_pct(hi, 0)}",
                     _pct(sc["coverage"], 0),
                     e1["gates"][f"coverage_{y}"],
@@ -217,7 +219,17 @@ def build_summary(cfg: Config, paths: Paths) -> dict[str, Any]:
     if e2:
         s["e2"] = {
             "flow_pod": [
-                {k: r[k] for k in ("label", "x", "n_modes", "energy_fraction")}
+                {
+                    k: r[k]
+                    for k in (
+                        "label",
+                        "x",
+                        "n_modes",
+                        "energy_fraction",
+                        "region_fraction_post_hoc",
+                        "dominant_harmonic",
+                    )
+                }
                 for r in e2["flow_pod"]["runs"]
             ],
             "powerlaw": e2["powerlaw"],
@@ -281,9 +293,12 @@ def regime_stats(paths: Paths) -> dict[str, Any] | None:
         )
     except (FileNotFoundError, ValueError):
         return None
-    df = df[df["ok"].astype(bool)]
+    df = df[df["ok"].astype(bool)].drop_duplicates("key")  # E4 checks may repeat runs
     ap = df[df["regime"] == "aperiodic"]
     used = df[df["converged"].astype(bool)]
+    design = df[df["split"].isin(["train", "holdout", "added1", "added2"])]
+    rho, pval = spearmanr(design["H_d"], design["symmetry_index"])
+    small = design["H_d"] < SPACING_SPLIT
     return {
         "n_runs": len(df),
         "n_periodic": int((df["regime"] == "periodic").sum()),
@@ -304,6 +319,14 @@ def regime_stats(paths: Paths) -> dict[str, Any] | None:
         "aperiodic_H_d_median": float(ap["H_d"].median()),
         "n_periodic_H_le_3": int(((df["regime"] == "periodic") & (df["H_d"] <= 3)).sum()),
         "n_H_le_3": int((df["H_d"] <= 3).sum()),
+        "p_star_min": float(used["P_star"].min()),
+        "p_star_max": float(used["P_star"].max()),
+        # post hoc: asymmetry and scatter against spacing (design runs)
+        "spacing_split": SPACING_SPLIT,
+        "symmetry_spearman_rho": float(rho),
+        "symmetry_spearman_p": float(pval),
+        "cycle_sd_median_small_H": float(design.loc[small, "Nu_avg_cycle_sd_rel"].median()),
+        "cycle_sd_median_large_H": float(design.loc[~small, "Nu_avg_cycle_sd_rel"].median()),
     }
 
 
@@ -462,6 +485,12 @@ def run(cfg: Config, paths: Paths) -> dict[str, Any]:
 NUM_RE = re.compile(r"(?<![\w.^])\d+\.\d+|(?<![\w.^])\d+(?:\.\d+)?\s*(?:%|K\b|min\b|h\b)")
 
 
+# Fixed method constants that may be typed in the templates: interval and
+# energy levels, the probability threshold for the likely part of a front, the
+# near-wall band of the POD region split, and the reference channel value.
+ALLOWED_NUMBERS = {"90%", "95%", "99%", "0.5", "1.5", "7.54"}
+
+
 def check_docs(paths: Paths) -> list[str]:
     """Problems found; empty if the generated documents match results/summary.json."""
     problems = []
@@ -486,6 +515,8 @@ def check_docs(paths: Paths) -> list[str]:
         stripped = re.sub(r"`[^`]*`", " ", stripped)  # code spans
         for line in stripped.splitlines():
             for m in NUM_RE.finditer(line):
+                if m.group().strip() in ALLOWED_NUMBERS:
+                    continue
                 problems.append(
                     f"{tpl}: number '{m.group()}' typed outside a placeholder: {line.strip()[:90]}"
                 )

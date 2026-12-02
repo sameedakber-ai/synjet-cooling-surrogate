@@ -39,7 +39,103 @@ power for a fixed fluid and slot width.
 
 ## Findings
 
-FINDINGS_PLACEHOLDER
+{% set rg = s.regimes %}
+{% set e1 = s.e1 %}
+{% set pl = s.e2.powerlaw %}
+{% set fb = s.e4.b.front_summary %}
+1. **The confined 2D jet is mostly aperiodic.** {{ rg.n_aperiodic }} of {{ rg.n_runs }} runs did not
+   reach a periodic state within thirty cycles. Their cycle-mean strip Nusselt
+   number scatters from cycle to cycle by a median {{ rg.aperiodic_cycle_sd_median | pct }} (up to
+   {{ rg.aperiodic_cycle_sd_max | pct }}), which leaves a median standard error of
+   {{ rg.aperiodic_se_median | pct1 }} on a fifteen-cycle mean. The periodic runs sit at small
+   spacing (median H/d {{ rg.periodic_H_d_median | f1 }}, against {{ rg.aperiodic_H_d_median | f1 }} for the aperiodic
+   runs; {{ rg.n_periodic_H_le_3 }} of the {{ rg.n_H_le_3 }} runs with H/d <= 3 are periodic). In the snapshots
+   (Figure 2) the jet column and its vortex pair deflect sideways from cycle to
+   cycle and interact with two large counter-rotating cells that fill the gap.
+   Post hoc: the left-right asymmetry of the Nu(x) profile grows with spacing
+   (Spearman rank correlation {{ rg.symmetry_spearman_rho | f2 }}, p = {{ rg.symmetry_spearman_p | f3 }}), and the
+   cycle-to-cycle scatter has a median of {{ rg.cycle_sd_median_small_H | pct1 }} for H/d below {{ rg.spacing_split | g }}
+   against {{ rg.cycle_sd_median_large_H | pct1 }} above.
+   This is a property of the 2D model (see Limitations); it set the run
+   protocol and limits the accuracy of every surrogate below.
+2. **The gap warms slowly, and the jet re-ingests warm fluid.** Over the
+   averaging window the heat leaving through the open boundaries matched the
+   strip input within {{ s.targets.energy_rel | pct }} in only {{ rg.n_energy_pass }} of {{ rg.n_runs }} runs (median mismatch
+   {{ rg.energy_rel_median | pct }}); the discrete budget closes once the stored heat is counted. At
+   low Re the whole gap fills with fluid at about a fifth of the strip excess
+   temperature, and the fluid drawn into the slot during suction is warm
+   (Figure 2). Mass is conserved to {{ rg.mass_rel_max | sci }} of the stroke volume.
+3. **Surrogates.** On the holdout ({{ e1.n_test }} runs; {{ e1.n_train }} training runs after adding
+   {{ e1.n_added }} at the largest predictive variance) the GP reaches R^2 = {{ e1.scalars.Nu_avg.r2 | f3 }}
+   for Nu_avg, {{ e1.scalars.Nu_0.r2 | f3 }} for Nu_0 and {{ e1.scalars.P_star.r2 | f3 }} for P*; only Nu_avg meets
+   the {{ s.targets.holdout_r2 | g }} target. The 90% intervals cover {{ e1.scalars.Nu_avg.coverage | pct }}, {{ e1.scalars.Nu_0.coverage | pct }} and
+   {{ e1.scalars.P_star.coverage | pct }} of the holdout points. Post hoc: given each holdout run's
+   own sampling error, a perfect predictor would score R^2 of about
+   {{ e1.scalars.P_star.r2_noise_ceiling_post_hoc | f3 }} for P*, so the shortfall is model error, not holdout noise.
+   P* varies only between {{ rg.p_star_min | f1 }} and {{ rg.p_star_max | f1 }} over the box, so errors of
+   a few per cent cost much R^2; Nu_0 also carries the mesh error of the
+   stagnation point. One surrogate evaluation takes {{ e1.surrogate_eval_s | sci }} s against a
+   median CFD run of {{ (e1.cfd_median_s / 60) | f0 }} min (a ratio of {{ e1.speedup | sci }}).
+4. **The Nusselt profile is low-dimensional.** {{ s.e2.field_pca.n_modes }} POD modes keep
+   {{ s.e2.field_pca.retained | pct2 }} of the variance of the Nu(x) profiles. Mode 1 is close to a
+   uniform shift (the strip mean), mode 2 a centre-peaked shape, mode 3 the
+   strip-edge behaviour. The POD-GP field surrogate has a median relative L2
+   error of {{ e1.field.rel_l2_median | pct1 }} on the holdout (target {{ s.targets.field_rel_l2_median | pct }}; largest {{ e1.field.rel_l2_max | pct }}).
+{% set lo = s.e2.flow_pod[0] %}{% set mid = s.e2.flow_pod[1] %}{% set hi = s.e2.flow_pod[2] %}
+5. **The flow is low-dimensional within a cycle.** Snapshot POD of the velocity
+   over one cycle needs {{ lo.n_modes["0.9"] }} to {{ hi.n_modes["0.9"] }} modes for 90% of the fluctuation energy and
+   {{ lo.n_modes["0.99"] }} to {{ mid.n_modes["0.99"] }} for 99% (Re = {{ lo.x[0] | g }} to {{ hi.x[0] | g }}). Reading of the first four modes
+   (post hoc, from where their energy lies and their dominant frequency):
+   mode 1 oscillates at the actuation frequency and carries {{ [lo, mid, hi] | map(attribute="region_fraction_post_hoc.slot.0") | min | pct }} to
+   {{ [lo, mid, hi] | map(attribute="region_fraction_post_hoc.slot.0") | max | pct }} of its energy in the slot channel: it is the blowing and suction
+   itself. Mode 2, also at the actuation frequency, has little energy in the
+   slot and is spread over the gap, with up to {{ lo.region_fraction_post_hoc.near_target_wall[1] | pct }} within 1.5d of the
+   target wall: the response of the recirculation cells and the wall flow to
+   each stroke. Modes 3 and 4 oscillate at twice the actuation frequency; at
+   Re = {{ lo.x[0] | g }} they hold {{ lo.region_fraction_post_hoc.jet_axis[2] | pct }} and {{ lo.region_fraction_post_hoc.jet_axis[3] | pct }} of their energy within d of the axis,
+   which is the signature of the vortex pair convected along the axis, while
+   at Re = {{ hi.x[0] | g }} this falls to {{ hi.region_fraction_post_hoc.jet_axis[2] | pct }}, consistent with a deflected, wandering
+   jet column. One cycle of an aperiodic flow is a short record, so these
+   counts describe the phase-resolved structure, not the cycle-to-cycle
+   variability.
+6. **Power law.** Nu_avg = {{ pl.C | f3 }} Re^{{ pl.exponents.Re | f3 }} (L0/d)^{{ pl.exponents.L0_d | f3 }} (H/d)^{{ pl.exponents.H_d | f3 }}, with
+   95% intervals [{{ pl.ci.Re[0] | f3 }}, {{ pl.ci.Re[1] | f3 }}], [{{ pl.ci.L0_d[0] | f3 }}, {{ pl.ci.L0_d[1] | f3 }}] and
+   [{{ pl.ci.H_d[0] | f3 }}, {{ pl.ci.H_d[1] | f3 }}]. The Re exponent is consistent with the laminar
+   stagnation-flow value 1/2 (boundary-layer thickness scaling as Re^(-1/2));
+   the stroke length and spacing exponents are not distinguishable from zero,
+   because their effect is not monotone (finding 8). Holdout R^2 is {{ pl.holdout_r2 | f3 }} for
+   the power law against {{ pl.gp_holdout_r2 | f3 }} for the GP.
+7. **Extrapolation.** Trained on H/d <= 8 and tested on H/d > 8, the GP's mean
+   absolute relative error is {{ s.e3.splits[0].gp_mape | pct }} against {{ s.e3.splits[0].pl_mape | pct }} for the power law;
+   its predictive standard deviation grows {{ s.e3.splits[0].sd_ratio | f0 }}-fold outside the data and its
+   90% intervals cover {{ s.e3.splits[0].gp_coverage | pct }} of the test points. Trained on Re <= 500 and
+   tested above, the errors are {{ s.e3.splits[1].gp_mape | pct }} and {{ s.e3.splits[1].pl_mape | pct }}, coverage
+   {{ s.e3.splits[1].gp_coverage | pct }}. The GP's uncertainty grows honestly; the power law cannot
+   represent the non-monotone spacing effect and errs most when extrapolating in H/d.
+8. **Pareto fronts and the cooling-per-power region.** Against P* (front a),
+   every non-dominated design lies at the largest Re of the box, because P*
+   falls and Nu rises with Re; P* hides the U0^3 growth of the power. Against
+   the dimensional power Pi = P* Re^3 (front b), the front spans the whole Re
+   range and its likely part (probability of optimality >= 0.5, {{ fb.n_likely }} grid points)
+   has a median H/d of {{ fb.likely_H_d_median | f1 }} and L0/d of {{ fb.likely_L0_d_median | f1 }}: at any power
+   level, the best cooling comes from moderate spacing and moderate stroke
+   length, with Re setting the power. In the GP, Nu_avg at fixed Re and
+   L0/d up to about 18 rises from H/d = 2 to a maximum near H/d = 4 to 6 and
+   falls beyond, while P* changes little. A cautious reading, tied to the E2
+   evidence: at small spacing the confined gap is short and the jet re-ingests
+   warm fluid, so no potential-core-like advantage appears at small H/d; at
+   large spacing the jet column and vortex pair deflect and wander (aperiodic
+   regime, larger left-right asymmetry, finding 1), which spreads the
+   impingement and lowers the strip average. Between the two, the vortex pair
+   still arrives on the axis (modes 3 and 4 in finding 5) with the gap long
+   enough to limit re-ingestion. These are interpretations of correlations in
+   a 2D model, not tested mechanisms. CFD checks: Nu_avg was inside the GP 95% interval at all
+   {{ s.e4.a.check | length + s.e4.b.check | length }} check points; P* missed the interval (and the {{ s.targets.pareto_check_rel | pct }} band) at one point of each
+   front, so the specified gate (all four points) fails on both fronts.
+9. **Sensitivity.** Re dominates both outputs (total Sobol index
+   {{ s.e5.Nu_avg.ST[0] | f2 }} for Nu_avg, {{ s.e5.P_star.ST[0] | f2 }} for P*). For Nu_avg, H/d is second
+   (ST {{ s.e5.Nu_avg.ST[2] | f2 }}, S1 {{ s.e5.Nu_avg.S1[2] | f2 }}) and L0/d acts mainly through interactions; for P*,
+   L0/d and H/d have similar totals ({{ s.e5.P_star.ST[1] | f2 }} and {{ s.e5.P_star.ST[2] | f2 }}).
 
 ## What was done
 
@@ -117,7 +213,7 @@ wall times ({{ s.setup.n_workers }} concurrent serial runs on a 2-core, 4-thread
   temperature).
 - **P_hyd is a hydrodynamic proxy:** the net rate of work done on the fluid at
   the slot-channel inlet, not electrical power, and blind to actuator losses.
-- **Mesh checked at one point,** and with two levels only: Nu_avg and P* passed
+- **Mesh checked at two points, one of them noise-free,** and with two levels only: Nu_avg and P* passed
   at the periodic check point, Nu_0 did not (coarse against medium mesh); the
   production mesh is the coarse level by a budget decision.
 - **A three-parameter box** at fixed slot geometry, Prandtl number, strip width

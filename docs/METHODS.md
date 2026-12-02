@@ -70,8 +70,14 @@ the patch snGrad. The local profile uses the per-cycle mean of the same field
 Run protocol (`src/sjc/simulators/openfoam.py`): the solver is advanced one
 period per call. After each call the cycle-mean strip Nusselt number is
 computed. The run stops when its last three successive relative changes are
-each below 1%, after at least 15 cycles; runs that reach 60 cycles are flagged
-and excluded from fitting. Outputs are averaged over the last five cycles.
+each below 1%, after at least 15 cycles (`periodic` regime); outputs are then
+averaged over the last five cycles. Most of the box turned out to be
+aperiodic in 2D, so runs that have not met this test by cycle 30 are treated
+as statistically stationary (`aperiodic` regime): outputs are averaged over the
+last 15 cycles, with the cycle-to-cycle standard deviation, lag-1
+autocorrelation and standard error of the mean reported. Such a run is used if
+the least-squares trend of the cycle-mean strip Nusselt number over its window
+is below 1% per cycle, and excluded otherwise (docs/DECISIONS.md).
 
 ## 3. Verification (E0)
 
@@ -81,8 +87,12 @@ and excluded from fitting. Outputs are averaged over the last five cycles.
    inlet, against 7.541 (Shah and London 1978). Same solver, scalar transport
    and flux extraction as the jet case.
 2. **Mesh and time step** at the box centre (Re = 316.2, L0/d = 17.5,
-   H/d = 7). The cheapest setting whose change to the next finer one is below
-   3% (Nu_avg), 5% (Nu_0) and 3% (P*) is used for the campaign.
+   H/d = 7): coarse and medium meshes at Co 0.5 and the coarse mesh at
+   Co 0.25, against targets of 3% (Nu_avg), 5% (Nu_0) and 3% (P*). Because the
+   flow is aperiodic there, the same study was repeated (post hoc) at
+   Re = 316.2, L0/d = 17.5, H/d = 2, where it is periodic. The campaign used
+   the coarse mesh (12 cells across the slot) at Co 0.5; the coarse mesh fails
+   the Nu_0 target at the periodic point (docs/DECISIONS.md).
 3. **Conservation.** Net slot mass flux over a cycle against the blown volume;
    strip heat input against the heat leaving through the open boundaries over
    the averaging window (the closure including stored heat is also reported).
@@ -91,8 +101,9 @@ and excluded from fitting. Outputs are averaged over the last five cycles.
 
 ## 4. Design and surrogates (E1)
 
-40 scrambled Sobol points over (log10 Re, L0/d, H/d) for training and 12 from
-a different seed for the holdout. Gaussian processes (constant times Matern
+32 scrambled Sobol points over (log10 Re, L0/d, H/d) for training and 10 from
+a different seed for the holdout (downscaled from 40 and 12 for the compute
+budget). Gaussian processes (constant times Matern
 5/2 with one length scale per input, plus white noise; maximum marginal
 likelihood with restarts) model log Nu_avg, log Nu_0 and log P*. Inputs are
 scaled with the fixed box, outputs standardised.
@@ -105,7 +116,9 @@ variance times the squared mode.
 Gates on the holdout: R^2 >= 0.95 for each scalar (original scale), median
 relative L2 error of Nu(x) <= 5%, and 90% interval coverage between 75% and
 100%. If a gate fails, 8 points are added where the summed predictive variance
-is largest and the models refitted, at most twice.
+is largest and the models refitted, at most twice. Post hoc, the R^2 a perfect
+predictor would reach given each holdout run's own sampling error is reported
+as a noise ceiling.
 
 ## 5. Interpretation (E2)
 
@@ -134,8 +147,9 @@ fixed fluid and slot width. For each front, grid points that could be
 non-dominated within three standard deviations are kept as candidates, 200
 joint posterior samples of the two GPs are drawn there, and the probability
 of Pareto-optimality is the fraction of samples in which a candidate is
-non-dominated. Four points spread along each mean front are run with fresh
-CFD. Gate: CFD Nu_avg and P* each inside the GP 95% predictive interval or
+non-dominated. Four points spread along each mean front are run with CFD (all
+eight in one batch; a check point that coincides with an earlier run, such as
+an E0 corner, reuses its cached result, which was never used for fitting). Gate: CFD Nu_avg and P* each inside the GP 95% predictive interval or
 within 5% of the GP median.
 
 ## 8. Sensitivity (E5)
@@ -143,3 +157,12 @@ within 5% of the GP median.
 Sobol first-order (S1) and total (ST) indices of Nu_avg and P* (GP means), over
 the box with log10 Re uniform, by the Saltelli scheme in SALib with
 N = 4096 base samples and bootstrap confidence intervals.
+
+## 9. Post hoc analyses
+
+Added after seeing results and labelled as such where they are reported:
+the periodic-point repeat of the mesh and time-step study; the R^2 noise
+ceiling of E1; the regime statistics against spacing (Spearman correlation of
+the profile asymmetry with H/d, cycle-to-cycle scatter below and above
+H/d = 6); and the location (slot, jet axis, near target wall) and dominant
+frequency of the energy of each flow-POD mode.

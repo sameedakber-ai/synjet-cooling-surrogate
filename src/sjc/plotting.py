@@ -599,6 +599,8 @@ def fig_pareto(e4: dict[str, Any], out: Path, dpi: int) -> list[Path]:
         ax.plot([], [], "D", mfc=ORANGE, mec=ORANGE, label="CFD check (within gate)")
         ax.plot([], [], "D", mfc="white", mec=ORANGE, label="CFD check (outside gate)")
         ax.set_xscale("log")
+        if kind == "a":
+            _plain_log(ax, "x")
         ax.set_xlabel(xlab)
         ax.set_ylabel("Nu_avg")
         title = (

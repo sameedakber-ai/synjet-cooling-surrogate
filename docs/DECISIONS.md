@@ -263,3 +263,27 @@ from it, is listed here with the reason. Entries are in the order they were made
   P* are verified to within the targets at the periodic point; Nu_0 carries a
   mesh error of the order of 10%, and conclusions about Nu_0 are qualified
   accordingly.
+
+## Results-stage notes
+
+- **E1 additions.** Both addition rounds ran (16 points, 14 usable); the gates
+  for Nu_0, P* and the Nu(x) field still failed and are reported as failures.
+- **E1 reruns.** A rerun of E1 after the additions first used all added points
+  in round 0 and began selecting new points; it was stopped before any result
+  was written. Fixed: round k uses only the points added in earlier rounds, so
+  a rerun repeats the same selections (verified identical) and reads their CFD
+  from the cache.
+- **E4 checks.** The eight check points are run in one batch. Point
+  (Re, L0/d, H/d) = (1000, 8.75, 4.75) lies on both fronts and is run once;
+  point (100, 30, 2) on front (b) coincides with an E0 corner and reuses that
+  run. Neither had been used to fit the GPs.
+- **Post hoc analyses** (labelled in the README and METHODS): the
+  periodic-point mesh and time-step study; the E1 R^2 noise ceiling; the
+  regime statistics against spacing; the location and frequency of the
+  flow-POD mode energy.
+- **Stretch options** (conjugate source, lumped actuator model) were not
+  attempted: the core gates did not all pass and the compute budget was spent.
+- **Budget.** The 12 hour target for the campaign was exceeded: the sum of all
+  CFD run times (E0, campaign, additions and checks) is 31.2 hours on 3
+  concurrent workers, and runs were also paused while the machine slept
+  overnight.

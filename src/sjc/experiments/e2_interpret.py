@@ -36,6 +36,19 @@ def flow_pod(cfg: Config, paths: Paths) -> dict[str, Any]:
         z = np.load(path)
         pod = snapshot_pod(z["U"], z["area"])
         k = cfg.flow_pod.n_modes_plot
+        d, H = cfg.geometry.d, x[2] * cfg.geometry.d
+        xy = z["xy"]
+        regions = {  # post hoc: where each mode's energy lies
+            "slot": xy[:, 1] < 0,
+            "jet_axis": (np.abs(xy[:, 0]) < d) & (xy[:, 1] > 0),
+            "near_target_wall": xy[:, 1] > H - 1.5 * d,
+        }
+        w = z["area"][None, :] * np.sum(pod.modes[:k] ** 2, axis=2)
+        region_fraction = {
+            name: (w[:, m].sum(axis=1) / w.sum(axis=1)).tolist() for name, m in regions.items()
+        }
+        spectra = np.abs(np.fft.rfft(pod.coeffs[np.argsort(z["phases"]), :k], axis=0))
+        harmonic = (np.argmax(spectra[1:], axis=0) + 1).tolist()
         runs.append(
             {
                 "label": label,
@@ -46,6 +59,8 @@ def flow_pod(cfg: Config, paths: Paths) -> dict[str, Any]:
                 "cumulative": pod.cumulative.tolist(),
                 "n_modes": {f"{e:g}": pod.n_modes_for(e) for e in cfg.flow_pod.energies},
                 "coeffs": pod.coeffs[:, :k].tolist(),
+                "region_fraction_post_hoc": region_fraction,
+                "dominant_harmonic": harmonic,
                 "phases": z["phases"].tolist(),
             }
         )
