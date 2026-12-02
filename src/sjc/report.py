@@ -339,7 +339,7 @@ def make_figures(cfg: Config, paths: Paths) -> list[Path]:
                 snaps, cfg.geometry.d, cfg.plotting.n_snapshot_phases, out, dpi
             )
     if (e0 := _maybe(paths.result("e0", "e0.json"))) is not None:
-        made += plotting.fig_verification(e0, to_dict(cfg.targets), out, dpi)
+        made += plotting.fig_verification(e0, to_dict(cfg.targets), cfg.mesh.production, out, dpi)
     if (e1 := _maybe(paths.result("e1", "e1.json"))) is not None:
         made += plotting.fig_surrogates(e1, out, dpi)
     if (e2 := _maybe(paths.result("e2", "e2.json"))) is not None:

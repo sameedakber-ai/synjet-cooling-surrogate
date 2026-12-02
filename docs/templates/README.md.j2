@@ -1,0 +1,144 @@
+# Synthetic-jet impingement cooling: interpretable surrogates and multi-objective design
+
+A 2D unsteady CFD model (OpenFOAM 12) of a synthetic jet cooling an isothermal
+heated strip, run over the dimensionless box Re, L0/d, H/d, with Gaussian-process
+and power-law surrogates for cooling and actuation power, POD of the flow and of
+the Nusselt profile, and a Pareto front of cooling against power checked by
+fresh CFD. Every number below is generated from `results/summary.json`.
+
+## Motivation
+
+A synthetic jet is formed from the surrounding fluid by an oscillating
+diaphragm, so it adds momentum with zero net mass flux; aimed at a hot spot it
+gives localised cooling without ducting. At fixed geometry its behaviour is set
+by a few dimensionless groups: the Reynolds number Re = U0 d / nu, the stroke
+length L0/d (the inverse Strouhal number) and the jet-to-wall spacing H/d.
+Each operating point needs an unsteady simulation run to a periodic (or
+statistically stationary) state, so a design search needs surrogates. For the
+surrogates to be useful in design they must state their uncertainty, be tested
+outside their training data, and be read against the flow physics rather than
+used as black boxes.
+
+## Headline result
+
+![Pareto fronts](results/figures/fig7_pareto.png)
+
+Cooling (strip-averaged Nusselt number) against actuation power, with the
+probability that each design is Pareto-optimal under the GP posterior and the
+fresh CFD checks. (a) uses P* = P_hyd / (rho U0^3 d) as specified; (b) uses
+Pi = P* Re^3 = P_hyd d / (rho nu^3), which is proportional to the dimensional
+power for a fixed fluid and slot width.
+
+### Gates
+
+| Exp. | Check | Target | Value | Status |
+|---|---|---|---|---|
+{% for g in s.gates %}
+| {{ g.id }} | {{ g.name }} | {{ g.target }} | {{ g.value }} | {{ g.status }} |
+{% endfor %}
+
+## Findings
+
+FINDINGS_PLACEHOLDER
+
+## What was done
+
+See `docs/METHODS.md` for the full description and `docs/DECISIONS.md` for every
+choice and deviation. In short:
+
+- **CFD.** 2D planar, full domain |x| <= {{ s.setup.half_width_d | g }}d, slot width
+  d = {{ s.setup.d_mm | g }} mm, slot channel {{ s.setup.slot_length_d | g }}d long with a
+  prescribed sinusoidal inlet velocity, heated strip {{ s.setup.strip_width_d | g }}d wide at
+  {{ s.setup.dT | g }} K above ambient, open lateral boundaries. Laminar incompressible flow
+  with temperature as a passive scalar (constant properties, Pr = {{ s.setup.prandtl | g }}).
+  Production mesh: {{ s.setup.n_slot }} cells across the slot; maximum Courant number
+  {{ s.setup.max_courant | g }}.
+- **Run protocol.** One actuation period per solver call; stop when the
+  cycle-mean strip Nusselt number changes by less than the specified tolerance
+  over three cycles, otherwise treat the run as statistically stationary and
+  average over a longer window (the flow is aperiodic over much of the box).
+- **Verification (E0)** against the laminar channel value Nu_Dh = 7.54, a mesh and
+  time-step study, mass and heat balances, and the corners of the box.
+- **Surrogates (E1)**: GPs on log Nu_avg, log Nu_0 and log P*, and a POD-GP model of
+  the local Nusselt profile, validated on a separate holdout design.
+- **Interpretation (E2)**: snapshot POD of the velocity field and a power-law
+  correlation. **Generalisation (E3)**: leave-one-condition-out tests.
+  **Design (E4)**: Pareto fronts with posterior probability of optimality and CFD
+  checks. **Sensitivity (E5)**: Sobol indices.
+
+## Reproduce
+
+Prerequisites: Linux and `uv` (it installs Python `3.11`); OpenFOAM `12`
+(openfoam.org) only to rerun CFD cases that are not in the committed cache.
+
+```bash
+make test      # unit and integration tests, no OpenFOAM
+make report    # figures, results/summary.json, README and RESULTS_SUMMARY
+make all       # E0 to E5 and the report; parsed CFD results are cached
+```
+
+Parsed CFD results are committed under `data/processed/`, so `make all` on a
+fresh clone reproduces every number and figure without OpenFOAM. Measured CFD
+wall times ({{ s.setup.n_workers }} concurrent serial runs on a 2-core, 4-thread laptop CPU):
+
+| Split | Runs | Median, min | Max, min | Total, h |
+|---|---|---|---|---|
+{% for r in s.runtime_table %}
+| {{ r.split }} | {{ r.n }} | {{ r.median_min | f1 }} | {{ r.max_min | f1 }} | {{ r.total_h | f1 }} |
+{% endfor %}
+
+## Limitations
+
+- **2D planar flow.** Real synthetic jets above a few hundred Reynolds number
+  are three-dimensional and become turbulent; 2D vortex pairs are more coherent
+  and interact more strongly with the walls than vortex rings or 3D structures
+  do. The cycle-to-cycle variability found here is a property of the 2D model
+  and should not be taken as a quantitative prediction of 3D behaviour. Above
+  roughly Re = 300 the Nusselt numbers are those of a 2D idealisation.
+- **Aperiodic flow and the run protocol.** {{ s.e0.corners.rows | selectattr("regime", "equalto", "aperiodic") | list | length }} of the
+  {{ s.e0.corners.rows | length }} E0 corner and centre runs, and most campaign runs, never reached a periodic
+  state. Their outputs are 15-cycle window means with sampling standard errors
+  of a few per cent, which limits the attainable holdout accuracy, mostly for
+  P* and Nu_0. The specified periodic criterion was replaced for such runs by a
+  trend test with the same tolerance (docs/DECISIONS.md).
+- **Thermal equilibrium of the confined gap.** Heat leaves the domain only
+  through the lateral boundaries {{ s.setup.half_width_d | g }}d away, and the jet re-ingests warmed
+  fluid near the slot during suction. Within the simulated cycles the strip heat
+  input and the heat leaving the open boundaries did not balance (worst E0 run:
+  {{ s.e0.corners.max_energy_rel | pct }}), and slow downward trends of Nu remain in some runs. The
+  reported Nusselt numbers are therefore those reached within at most thirty
+  cycles, not those of a fully equilibrated gap; the long-time values are
+  likely somewhat lower where re-ingestion matters.
+- **Prescribed slot velocity.** A uniform sinusoidal velocity is imposed at the
+  bottom of a slot channel {{ s.setup.slot_length_d | g }}d long; the cavity, diaphragm and their
+  dynamics are not modelled.
+- **Isothermal strip,** not a conjugate source with spreading in a solid.
+- **Constant properties** and negligible viscous heating (passive-scalar
+  temperature).
+- **P_hyd is a hydrodynamic proxy:** the net rate of work done on the fluid at
+  the slot-channel inlet, not electrical power, and blind to actuator losses.
+- **Mesh checked at one point,** and with two levels only: Nu_avg and P* passed
+  at the periodic check point, Nu_0 did not (coarse against medium mesh); the
+  production mesh is the coarse level by a budget decision.
+- **A three-parameter box** at fixed slot geometry, Prandtl number, strip width
+  and domain width.
+
+## Next steps
+
+- 3D large-eddy simulation at selected points of the front, to measure how much
+  of the 2D cycle-to-cycle variability and of the Nusselt numbers survive in 3D.
+- Conjugate heat sources (a spreader and a heat-flux boundary) instead of an
+  isothermal strip, reporting the peak source temperature.
+- Crossflow and multiple jets.
+- A lumped-element actuator model (diaphragm, cavity compliance, orifice
+  inertance and losses) mapping drive amplitude and frequency to U_max, to show
+  which part of the (Re, L0/d) box an actuator can reach and to relate P_hyd to
+  electrical power.
+- Experimental data (PIV for the velocity field and its POD, IR thermography
+  for Nu(x)) in the same surrogate framework, with the GP noise term separating
+  measurement and cycle-to-cycle scatter.
+- Closed-loop control of the actuation using the reduced-order description.
+
+{% include "_references.md.j2" %}
+
+<!-- Acknowledgements and tooling note: to be written by the author -->

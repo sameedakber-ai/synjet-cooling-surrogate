@@ -35,6 +35,7 @@ from sjc.experiments.common import Paths, load_runs, results_frame, run_points, 
 from sjc.experiments.e1_surrogates import fit_scalar_gps, train_splits
 from sjc.nondim import from_z, to_z
 from sjc.pareto import pareto_mask, pareto_probability, screen_candidates, spread_along_front
+from sjc.simulators.base import SimResult
 from sjc.surrogates.gp import sample_latent
 
 log = logging.getLogger(__name__)
@@ -89,14 +90,10 @@ def front(cfg: Config, gps: dict[str, Any], Zg: np.ndarray, kind: str, seed: int
     }
 
 
-def check(cfg: Config, paths: Paths, gps: dict[str, Any], X: np.ndarray, split: str) -> dict:
-    res = run_points(cfg, paths, X)
-    df = results_frame(res, X, split, cfg)
-    p = paths.table("runs_checks.csv")
-    old = pd.read_csv(p) if p.exists() else None
-    if old is not None:
-        old = old[old["split"] != split]
-    pd.concat([d for d in (old, df) if d is not None], ignore_index=True).to_csv(p, index=False)
+def check(
+    cfg: Config, gps: dict[str, Any], X: np.ndarray, res: list[SimResult | None]
+) -> dict[str, Any]:
+    """Compare CFD results at the check points with the GP intervals."""
     q = stats.norm.ppf(0.5 + cfg.pareto.interval / 2)
 
     Z = to_z(X, cfg.log_mask)
@@ -123,11 +120,21 @@ def check(cfg: Config, paths: Paths, gps: dict[str, Any], X: np.ndarray, split: 
 def run(cfg: Config, paths: Paths) -> dict[str, Any]:
     gps = fit_scalar_gps(cfg, load_runs(paths, train_splits(cfg)))
     Zg = grid(cfg)
-    out: dict[str, Any] = {}
-    for kind in ("a", "b"):
-        f = front(cfg, gps, Zg, kind, cfg.seed + (0 if kind == "a" else 1))
-        f["check"] = check(cfg, paths, gps, np.array(f["check_x"]), f"check_{kind}")
-        out[kind] = f
+    out: dict[str, Any] = {
+        kind: front(cfg, gps, Zg, kind, cfg.seed + (0 if kind == "a" else 1)) for kind in "ab"
+    }
+    # all check points in one parallel batch
+    X_all = np.vstack([np.array(out[k]["check_x"]) for k in "ab"])
+    res_all = run_points(cfg, paths, X_all)
+    n = cfg.pareto.n_checks
+    frames = []
+    for i, kind in enumerate("ab"):
+        X, res = X_all[i * n : (i + 1) * n], res_all[i * n : (i + 1) * n]
+        frames.append(results_frame(res, X, f"check_{kind}", cfg))
+        out[kind]["check"] = check(cfg, gps, X, res)
+    pd.concat(frames, ignore_index=True).to_csv(paths.table("runs_checks.csv"), index=False)
+    for kind in "ab":
+        f = out[kind]
         log.info(
             "E4 front %s: %d front points, check pass=%s",
             kind,

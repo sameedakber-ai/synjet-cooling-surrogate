@@ -70,7 +70,7 @@ def save(
 def fig_schematic(setup: dict[str, Any], out: Path, dpi: int) -> list[Path]:
     """Domain, boundary conditions and the dimensionless inputs (to scale for H/d = 7)."""
     W, Ls, w, H = setup["half_width_d"], setup["slot_length_d"], setup["strip_width_d"], 7.0
-    fig, ax = plt.subplots(figsize=(8.6, 3.9))
+    fig, ax = plt.subplots(figsize=(8.6, 3.2))
     ax.grid(False)
     ax.set_aspect("equal")
     ax.axis("off")
@@ -93,9 +93,9 @@ def fig_schematic(setup: dict[str, Any], out: Path, dpi: int) -> list[Path]:
         )
     fs = 7.5
     ax.text(
-        0.9,
-        -Ls + 0.3,
-        "u(t) = U_max sin(2 pi f t), T = T_inf when blowing\nslot channel, length 5d, width d",
+        1.2,
+        -Ls + 0.1,
+        "inlet: u(t) = U_max sin(2 pi f t), T = T_inf when blowing;\nslot channel 5d long, d wide",
         fontsize=fs,
         color=ORANGE,
         va="bottom",
@@ -108,12 +108,14 @@ def fig_schematic(setup: dict[str, Any], out: Path, dpi: int) -> list[Path]:
         fontsize=fs,
         color=HOT,
     )
-    ax.text(-W / 2 - 3, H + 0.45, "target wall (adiabatic)", ha="center", fontsize=fs, color=MUTED)
     ax.text(
-        -W / 2 - 3,
+        W - 0.5, H + 0.45, "target wall (adiabatic, no slip)", ha="right", fontsize=fs, color=MUTED
+    )
+    ax.text(
+        -W + 0.5,
         -0.75,
         "orifice plate (adiabatic, no slip)",
-        ha="center",
+        ha="left",
         fontsize=fs,
         color=MUTED,
     )
@@ -137,20 +139,18 @@ def fig_schematic(setup: dict[str, Any], out: Path, dpi: int) -> list[Path]:
     )
     ax.annotate("", (3.5, 0), (3.5, H), arrowprops={"arrowstyle": "<->", "color": INK, "lw": 0.8})
     ax.text(3.8, H / 2, "H", va="center", fontsize=8)
-    ax.annotate(
-        "", (-W, -2.6), (W, -2.6), arrowprops={"arrowstyle": "<->", "color": INK, "lw": 0.8}
-    )
-    ax.text(0, -3.3, f"{2 * W:g}d", ha="center", fontsize=8)
+    ax.annotate("", (0, -2.2), (W, -2.2), arrowprops={"arrowstyle": "<->", "color": INK, "lw": 0.8})
+    ax.text(W / 2, -2.0, f"{W:g}d from the axis (both sides)", ha="center", va="bottom", fontsize=7)
     ax.text(
         -W,
-        -Ls - 1.2,
+        -Ls - 0.8,
         "Re = U0 d / nu,   L0/d = U0 / (f d),   H/d,   with U0 = U_max / pi = L0 f "
         "(stroke length per period).   Sr = d / L0,   S = (2 pi f d^2 / nu)^(1/2).",
         fontsize=8,
         va="top",
     )
     ax.set_xlim(-W - 6, W + 6)
-    ax.set_ylim(-Ls - 2.5, H + 1.5)
+    ax.set_ylim(-Ls - 1.6, H + 1.3)
     ax.set_title("Computational domain (2D, full width, drawn for H/d = 7; lengths in d)")
     return save(fig, out, "fig1_schematic", dpi, note="Schematic.")
 
@@ -159,7 +159,13 @@ def fig_schematic(setup: dict[str, Any], out: Path, dpi: int) -> list[Path]:
 
 
 def _tri(xy: np.ndarray, d: float) -> Triangulation:
-    tri = Triangulation(xy[:, 0] / d, xy[:, 1] / d)
+    """Delaunay triangulation of cell centres (in d), with the triangles that
+    bridge the solid region beside the slot channel (y < 0, |x| > 1/2) masked."""
+    x, y = xy[:, 0] / d, xy[:, 1] / d
+    tri = Triangulation(x, y)
+    xc = x[tri.triangles].mean(axis=1)
+    yc = y[tri.triangles].mean(axis=1)
+    tri.set_mask((yc < 0) & (np.abs(xc) > 0.5))
     return tri
 
 
@@ -169,109 +175,150 @@ def fig_snapshots(
     """Vorticity and temperature at n_phase phases for each representative run."""
     n_runs = len(snaps)
     fig, axes = plt.subplots(
-        2 * n_runs, n_phase, figsize=(2.3 * n_phase, 1.35 * 2 * n_runs), sharex=True, sharey=True
+        2 * n_runs,
+        n_phase,
+        figsize=(2.5 * n_phase, 1.35 * 2 * n_runs),
+        sharex=True,
+        sharey=True,
+        layout="constrained",
     )
     for i, s in enumerate(snaps):
         xy, ph = s["xy"], s["phases"]
         tri = _tri(xy, d)
         idx = [int(np.argmin(np.abs(ph - p))) for p in np.arange(n_phase) / n_phase]
-        U0, f = s["U0"], s["f"]
-        wscale = U0 / d
-        T_inf, dT = s["T_inf"], s["dT"]
+        wscale = s["U0"] / d
+        gap = xy[:, 1] > 0
+        lim = float(np.percentile(np.abs(s["omega"][:, gap]) / wscale, 99))
+        cv = ct = None
         for j, k in enumerate(idx):
             ax = axes[2 * i, j]
             om = s["omega"][k] / wscale
-            lim = np.percentile(np.abs(om), 99)
-            ax.tricontourf(
-                tri, np.clip(om, -lim, lim), levels=21, cmap="RdBu_r", vmin=-lim, vmax=lim
+            cv = ax.tricontourf(
+                tri,
+                np.clip(om, -lim, lim),
+                levels=np.linspace(-lim, lim, 21),
+                cmap="RdBu_r",
+                extend="both",
             )
             ax.set_title(f"{s['label']}, phase {ph[k]:.2f}", fontsize=7.5)
             ax2 = axes[2 * i + 1, j]
-            th = (s["T"][k] - T_inf) / dT
-            ax2.tricontourf(tri, th, levels=np.linspace(0, 1, 11), cmap="inferno")
+            th = (s["T"][k] - s["T_inf"]) / s["dT"]
+            ct = ax2.tricontourf(
+                tri,
+                np.clip(th, 0, None),
+                levels=np.linspace(0, 0.3, 13),
+                cmap="inferno",
+                extend="max",
+            )
             for a in (ax, ax2):
                 a.set_aspect("equal")
                 a.grid(False)
         axes[2 * i, 0].set_ylabel("omega d/U0\ny/d", fontsize=7.5)
         axes[2 * i + 1, 0].set_ylabel("(T-T_inf)/dT\ny/d", fontsize=7.5)
-        del f
+        fig.colorbar(cv, ax=axes[2 * i, :].tolist(), shrink=0.9, pad=0.01)
+        fig.colorbar(ct, ax=axes[2 * i + 1, :].tolist(), shrink=0.9, pad=0.01)
     for a in axes[-1]:
         a.set_xlabel("x/d")
     fig.suptitle(
-        "Phase-resolved vorticity (rows 1, 3, 5) and temperature (rows 2, 4, 6); "
-        "phase 0 is the start of blowing",
+        "Phase-resolved vorticity (rows 1, 3, 5) and temperature (rows 2, 4, 6) in one cycle "
+        "of the periodic or stationary state; phase 0 is the start of blowing",
         fontsize=9,
     )
-    fig.tight_layout()
     return save(fig, out, "fig2_snapshots", dpi)
 
 
 # ---------------------------------------------------------------- Figure 3
 
 
-def fig_verification(
-    e0: dict[str, Any], targets: dict[str, Any], out: Path, dpi: int
-) -> list[Path]:
-    """Channel Nu check, the mesh and time-step table, and cycle convergence."""
-    fig = plt.figure(figsize=(10.5, 6.6))
-    gs = fig.add_gridspec(2, 2, height_ratios=[1, 1.1], hspace=0.45, wspace=0.3)
-    ax = fig.add_subplot(gs[0, 0])
-    ch = e0.get("channel")
-    if ch:
-        xs = [s["x"] * 1e3 for s in ch["stations"]]
-        ax.bar(range(len(xs)), [s["nu"] for s in ch["stations"]], color=BLUE, width=0.5)
-        ax.axhline(ch["nu_exact"], color=INK, lw=1)
-        band = ch["nu_exact"] * targets["channel_nu_rel"]
-        ax.axhspan(ch["nu_exact"] - band, ch["nu_exact"] + band, color=GRID, zorder=0)
-        ax.set_xticks(range(len(xs)), [f"x = {v:.1f} mm\n({v:.0f} gaps)" for v in xs])
-        ax.set_ylim(ch["nu_exact"] - 2 * band, ch["nu_exact"] + 2 * band)
-        ax.set_ylabel("Nu_Dh")
-        ax.set_title(
-            f"Channel check: exact {ch['nu_exact']:.3f}, band +-"
-            f"{100 * targets['channel_nu_rel']:.0f}%"
-        )
-    ax = fig.add_subplot(gs[0, 1])
+def _mesh_table(ax: Any, st: dict[str, Any], title: str) -> None:
     ax.axis("off")
-    rows = e0["mesh"]["rows"]
     cell = [
         [
             r["mesh"],
-            r["time"],
+            f"Co 0.{r['time'][3:]}",
             f"{r.get('n_cells', 0)}",
+            r.get("regime", ""),
             f"{r.get('Nu_avg', np.nan):.3f}",
             f"{r.get('Nu_0', np.nan):.3f}",
             f"{r.get('P_star', np.nan):.3f}",
-            f"{r.get('n_cycles', 0)}",
             f"{r.get('wall_time', np.nan) / 60:.0f}",
         ]
-        for r in rows
+        for r in st["rows"]
     ]
     tb = ax.table(
         cellText=cell,
-        colLabels=["mesh", "Co", "cells", "Nu_avg", "Nu_0", "P*", "cycles", "min"],
+        colLabels=["mesh", "Co", "cells", "regime", "Nu_avg", "Nu_0", "P*", "min"],
         loc="center",
         cellLoc="center",
     )
     tb.auto_set_font_size(False)
-    tb.set_fontsize(7.5)
-    tb.scale(1, 1.3)
-    m = e0["mesh"]
-    ax.set_title(
-        f"Mesh and time step at Re, L0/d, H/d = {m['point']}: chosen "
-        f"{m['chosen_mesh']} / {m['chosen_time']}"
+    tb.set_fontsize(7)
+    tb.scale(1, 1.25)
+    ax.set_title(title, fontsize=8.5)
+
+
+def fig_verification(
+    e0: dict[str, Any], targets: dict[str, Any], production: str, out: Path, dpi: int
+) -> list[Path]:
+    """Channel Nu check, the two mesh and time-step tables, and cycle convergence."""
+    fig = plt.figure(figsize=(10.5, 7.4))
+    gs = fig.add_gridspec(3, 2, height_ratios=[1, 1, 1.6], hspace=0.55, wspace=0.25)
+    ax = fig.add_subplot(gs[0:2, 0])
+    ch = e0.get("channel")
+    if ch:
+        xs = [s["x"] / ch["stations"][0]["x"] * 10 for s in ch["stations"]]
+        band = ch["nu_exact"] * targets["channel_nu_rel"]
+        ax.axhspan(
+            ch["nu_exact"] - band,
+            ch["nu_exact"] + band,
+            color=GRID,
+            zorder=0,
+            label=f"+-{100 * targets['channel_nu_rel']:.0f}% band",
+        )
+        ax.axhline(ch["nu_exact"], color=INK, lw=1, label=f"exact {ch['nu_exact']:.3f}")
+        ax.plot(xs, [s["nu"] for s in ch["stations"]], "o", color=BLUE, ms=7, label="computed")
+        ax.set_xlim(5, 20)
+        ax.set_ylim(ch["nu_exact"] - 2 * band, ch["nu_exact"] + 2 * band)
+        ax.set_xlabel("distance from the inlet, gaps")
+        ax.set_ylabel("Nu_Dh")
+        ax.legend(fontsize=7)
+        ax.set_title("Channel check (isothermal plates)", fontsize=8.5)
+    m, mp = e0["mesh"], e0.get("mesh_periodic")
+    _mesh_table(
+        fig.add_subplot(gs[0, 1]),
+        m,
+        f"Specified mid point (Re, L0/d, H/d) = {tuple(m['point'])}: aperiodic",
     )
-    ax = fig.add_subplot(gs[1, :])
+    if mp:
+        _mesh_table(
+            fig.add_subplot(gs[1, 1]),
+            mp,
+            f"Periodic point {tuple(mp['point'])} (post hoc); production mesh: {production}",
+        )
+    ax = fig.add_subplot(gs[2, :])
     for k, r in enumerate(e0["corners"]["rows"]):
         if "cycle_nu" not in r:
             continue
         c = np.asarray(r["cycle_nu"])
         lab = f"Re {r['x'][0]:g}, L0/d {r['x'][1]:g}, H/d {r['x'][2]:g}"
-        ax.plot(np.arange(1, len(c) + 1), c / c[-1], color=plt.cm.viridis(k / 9), lw=1.2, label=lab)
+        ax.plot(np.arange(1, len(c) + 1), c, color=plt.cm.viridis(k / 9), lw=1.2, label=lab)
     ax.set_xlabel("cycle")
-    ax.set_ylabel("cycle-mean strip Nu / final value")
-    ax.set_title("Cycle convergence of the strip Nusselt number (corners and centre)")
-    ax.legend(ncol=3, fontsize=6.5)
-    return save(fig, out, "fig3_verification", dpi)
+    ax.set_ylabel("cycle-mean strip Nu")
+    ax.set_yscale("log")
+    _plain_log(ax)
+    ax.set_title("Cycle history of the strip Nusselt number (corners and centre)")
+    ax.legend(ncol=3, fontsize=6.5, loc="upper center", bbox_to_anchor=(0.5, -0.18))
+    return save(fig, out, "fig3_verification", dpi, footer_y=-0.06)
+
+
+def _plain_log(ax: Any, axis: str = "y") -> None:
+    """Log axis with plain decimal tick labels."""
+    from matplotlib.ticker import FuncFormatter, LogLocator
+
+    a = ax.yaxis if axis == "y" else ax.xaxis
+    a.set_major_locator(LogLocator(base=10, subs=(1.0, 2.0, 5.0)))
+    a.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
+    a.set_minor_formatter(FuncFormatter(lambda v, _: ""))
 
 
 # ---------------------------------------------------------------- Figure 4
@@ -388,7 +435,8 @@ def fig_interpret(
             ax = fig.add_subplot(gs[1, k])
             m = modes[f"modes_{mid}"][k]
             mag = np.hypot(m[:, 0], m[:, 1])
-            ax.tricontourf(tri, m[:, 1], levels=21, cmap="RdBu_r")
+            vm = float(np.max(np.abs(m[:, 1])))
+            ax.tricontourf(tri, m[:, 1], levels=np.linspace(-vm, vm, 21), cmap="RdBu_r")
             sel = np.linspace(0, len(xy) - 1, 400).astype(int)
             ax.quiver(
                 xy[sel, 0] / d,
