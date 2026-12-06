@@ -290,6 +290,9 @@ from it, is listed here with the reason. Entries are in the order they were made
 
 ## v2 plan (fixed before any v2 run)
 
+The plan and the `v2` block of `configs/default.yaml` were committed in
+`475da78`, before any v2 run.
+
 v1 is tagged `v1`; its summary is kept as `results/v1/summary.json`. Two v1
 failures motivate a second pass: the mesh comparison at the mid point
 (coarse against medium: Nu_avg 4.97%, Nu_0 6.42%, P* 5.78%, with the coarse
