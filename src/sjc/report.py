@@ -22,7 +22,8 @@ from scipy.stats import spearmanr
 from sjc import plotting
 from sjc.config import KELVIN_OFFSET, Config, to_dict
 from sjc.experiments.common import Paths, load_runs, make_sim, read_json, write_json
-from sjc.nondim import to_dimensional
+from sjc.experiments.e4_pareto import grid
+from sjc.nondim import from_z, to_dimensional
 
 log = logging.getLogger(__name__)
 
@@ -413,6 +414,14 @@ def make_figures(cfg: Config, paths: Paths) -> list[Path]:
         made += plotting.fig_pareto(e4, out, dpi)
     if (e5 := _maybe(paths.result("e5", "e5.json"))) is not None:
         made += plotting.fig_sensitivity(e5, out, dpi)
+    if (v2 := _maybe(paths.result("v2", "v2.json"))) is not None:
+        n_slot = {k: v.n_slot for k, v in cfg.mesh.levels.items()}
+        made += plotting.fig_v2_mesh(v2["mesh"], n_slot, out, dpi)
+        made += plotting.fig_v2_bias(v2["bias"], out, dpi)
+        made += plotting.fig_v2_equilibrium(v2["equilibrium"], out, dpi)
+        maps = dict(np.load(paths.result("v2", "pareto_maps.npz")))
+        Xg = from_z(grid(cfg), cfg.log_mask)
+        made += plotting.fig_v2_hetero(v2["hetero_noise"], Xg, maps, out, dpi)
     return made
 
 

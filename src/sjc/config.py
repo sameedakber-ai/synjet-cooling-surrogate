@@ -280,6 +280,7 @@ class EquilibriumV2Config:
 class HeteroV2Config:
     batch: int
     se_floor_rel: float
+    noise_gp_noise_bounds: list[float]
 
 
 @dataclass(frozen=True)

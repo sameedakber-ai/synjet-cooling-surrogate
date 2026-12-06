@@ -126,3 +126,11 @@ def v2_status_cmd() -> None:
     from sjc.experiments import v2_cfd
 
     print(v2_cfd.status_table(Paths(REPO, "openfoam")))
+
+
+@app.command("v2-analyse")
+def v2_analyse_cmd(config: Path = CONFIG) -> None:
+    """v2 analyses: mesh study and bias, equilibrium, heteroscedastic GPs (no CFD)."""
+    from sjc.experiments import v2_analysis
+
+    v2_analysis.run(*_setup(config, "openfoam"))

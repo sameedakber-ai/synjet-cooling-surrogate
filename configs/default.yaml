@@ -202,3 +202,4 @@ v2:
   hetero:
     batch: 3                 # cycles per batch for 15-cycle windows (5 batches)
     se_floor_rel: 1.0e-3     # floor on a run's relative standard error (periodic runs)
+    noise_gp_noise_bounds: [1.0e-8, 1.0]   # white-noise bounds of the ln(se^2) GP (post hoc, DECISIONS)

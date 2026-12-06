@@ -392,3 +392,30 @@ the questions they would answer are reported as unanswered. Section 3
 **Bookkeeping.** v1 results stay in `results/`; v2 results go to `results/v2/`
 and to new tables in `data/processed/v2/`. The README gets a v1 to v2 table.
 Analyses added after seeing v2 results are labelled post hoc.
+
+## v2 execution notes
+
+- **Window drift test.** The mesh-study drift test is applied to the cycle-mean
+  strip Nusselt number, Nu_avg, as the v1 trend test was.
+- **Noise GP bound (post hoc, before any v2 CFD result).** A first fit of the
+  ln(se^2) GP, with the white-noise bounds of the scalar GPs (at most 0.1 of
+  the standardised output variance), interpolated the per-run estimates
+  instead of smoothing them: with 5 batches, ln(se^2) of one run scatters by
+  about 0.7 about its expectation, more than that bound allows. The noise GP
+  alone uses an upper bound of 1.0 (`v2.hetero.noise_gp_noise_bounds`). This
+  was decided after seeing the first fit of Section 3, and is labelled post
+  hoc.
+- **Shared machine.** During the v2 CFD, other jobs outside this project used
+  about three of the four hardware threads for at least the first hours, so
+  each solver process received about a third of a core, and the v2 runs took
+  about three times longer per cycle than the v1 runs. The 24-hour budget is
+  wall time and was not extended for this.
+- **Run order changed (author's decision, 25 minutes into the budget).** At
+  that speed the three fine-mesh runs, first in the planned order, would have
+  used the whole budget and left the medium bias reruns and the equilibrium
+  continuations unrun. The author chose to run the fine-mesh runs last: the
+  coarse and medium long windows at the three points first (they show whether
+  the v1 coarse-medium difference is resolved against the noise), then the
+  medium bias reruns, then the equilibrium continuations, then the fine mesh
+  (needed only for the Richardson extrapolation). The 25 minutes of fine-mesh
+  cycles already run were discarded; the budget clock was not reset.

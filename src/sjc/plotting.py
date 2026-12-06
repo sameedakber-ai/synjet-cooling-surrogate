@@ -630,3 +630,195 @@ def fig_sensitivity(e5: dict[str, Any], out: Path, dpi: int) -> list[Path]:
         ax.legend()
     fig.tight_layout()
     return save(fig, out, "fig8_sensitivity", dpi)
+
+
+# ---------------------------------------------------------------- v2 figures
+
+V2_NOTE = NOTE + " v2 pass (docs/DECISIONS.md, v2 plan)."
+
+
+def fig_v2_mesh(mesh: dict[str, Any], n_slot: dict[str, int], out: Path, dpi: int) -> list[Path]:
+    """Three-mesh study: 45-cycle window means with 2 batch-means standard errors,
+    the v1-protocol values, and the Richardson extrapolation where applicable."""
+    pts = mesh["points"]
+    fig, axes = plt.subplots(3, len(pts), figsize=(3.4 * len(pts), 7.4), squeeze=False)
+    for j, p in enumerate(pts):
+        for i, y in enumerate(("Nu_avg", "Nu_0", "P_star")):
+            ax = axes[i, j]
+            xs, ms, es, v1 = [], [], [], []
+            for level in mesh["levels"]:
+                st = p["levels"].get(level)
+                if st is None:
+                    continue
+                xs.append(n_slot[level])
+                ms.append(st[y]["mean"])
+                es.append(2 * st[y]["se"])
+                v1.append(st.get("v1_protocol", {}).get(y, np.nan))
+            if xs:
+                ax.errorbar(
+                    xs, ms, yerr=es, fmt="o-", color=BLUE, capsize=3, label="45-cycle window, 2 se"
+                )
+                ax.plot(xs, v1, "s", mfc="white", mec=MUTED, label="v1 protocol (15 or 5 cycles)")
+            rr = p["richardson"].get(y)
+            if rr and rr["applicable"]:
+                ax.axhline(
+                    rr["extrapolated"], color=ORANGE, ls="--", lw=1, label="Richardson limit"
+                )
+            ax.set_xticks(list(n_slot.values()))
+            if i == 0:
+                ax.set_title(
+                    f"{p['label']}\nRe {p['x'][0]:.0f}, L0/d {p['x'][1]:.1f}, H/d {p['x'][2]:.1f}",
+                    fontsize=8.5,
+                )
+            if j == 0:
+                ax.set_ylabel(OUT_NAMES[y])
+            if i == 2:
+                ax.set_xlabel("cells across the slot")
+    axes[0, 0].legend(fontsize=6.5, loc="best")
+    fig.tight_layout()
+    return save(fig, out, "fig9_v2_mesh", dpi, V2_NOTE)
+
+
+def fig_v2_bias(bias: dict[str, Any], out: Path, dpi: int) -> list[Path]:
+    """Medium against coarse mesh at the bias points, against each input."""
+    rows = [r for r in bias["rows"] if r["available"]]
+    fig, axes = plt.subplots(3, 3, figsize=(10.0, 7.4), squeeze=False)
+    if rows:
+        X = np.array([r["x"] for r in rows])
+        chk = np.array([r["check_point"] for r in rows])
+        cols = [np.log10(X[:, 0]), X[:, 1], X[:, 2]]
+        for i, y in enumerate(("Nu_avg", "Nu_0", "P_star")):
+            rel = np.array([math_expm1(r[y]["log_ratio"]) for r in rows])
+            se = np.array([r[y]["se"] for r in rows])
+            for j, (c, lab) in enumerate(zip(cols, ("log10 Re", "L0/d", "H/d"), strict=True)):
+                ax = axes[i, j]
+                ax.axhline(0, color=MUTED, lw=0.8)
+                for m, mk, col, name in (
+                    (~chk, "o", BLUE, "Sobol point"),
+                    (chk, "D", ORANGE, "E4 check point"),
+                ):
+                    ax.errorbar(
+                        c[m],
+                        100 * rel[m],
+                        yerr=200 * se[m],
+                        fmt=mk,
+                        color=col,
+                        ms=4,
+                        capsize=2,
+                        label=name,
+                    )
+                if i == 2:
+                    ax.set_xlabel(lab)
+                if j == 0:
+                    ax.set_ylabel(f"{OUT_NAMES[y]}: medium / coarse - 1, %")
+        axes[0, 0].legend(fontsize=7)
+    fig.suptitle(
+        "Mesh bias over the box (v1 protocol on both meshes; bars: 2 standard errors)", fontsize=9
+    )
+    fig.tight_layout()
+    return save(fig, out, "fig10_v2_bias", dpi, V2_NOTE)
+
+
+def math_expm1(v: float) -> float:
+    return float(np.expm1(v))
+
+
+def fig_v2_equilibrium(eq: dict[str, Any], out: Path, dpi: int) -> list[Path]:
+    """Heat imbalance against cycles, and the drift of Nu_avg and P* from the v1
+    value to the equilibrated value against H/d (colour: Re)."""
+    rows = [r for r in eq["rows"] if r["available"]]
+    fig, axes = plt.subplots(1, 3, figsize=(12.0, 3.9))
+    ax = axes[0]
+    for r in rows:
+        tr = r["trace"]
+        ax.plot(tr["cycle"], 100 * np.array(tr["imbalance"]), lw=1, color=BLUE, alpha=0.6)
+        ax.plot(r["n_end"], 100 * r["imbalance_end"], "o", ms=3, color=ORANGE)
+    ax.axhline(3, color=MUTED, ls="--", lw=0.8)
+    ax.set_yscale("log")
+    ax.set_xlabel("cycle")
+    ax.set_ylabel("|in - out| / in over the last 15 cycles, %")
+    ax.set_title("Heat budget of the gap")
+    if rows:
+        X = np.array([r["x"] for r in rows])
+        for ax, y in zip(axes[1:], ("Nu_avg", "P_star"), strict=True):
+            d = 100 * np.array([r[y]["drift"] for r in rows])
+            e = 200 * np.array([r[y]["se"] for r in rows])
+            ax.errorbar(X[:, 2], d, yerr=e, fmt="none", ecolor=GRID, lw=1)
+            sc = ax.scatter(
+                X[:, 2],
+                d,
+                c=np.log10(X[:, 0]),
+                cmap="viridis",
+                vmin=2,
+                vmax=3,
+                s=28,
+                marker="o",
+                edgecolors=INK,
+                linewidths=0.4,
+            )
+            capped = np.array(
+                ["equilibrated" not in r["status"] and "balanced" not in r["status"] for r in rows]
+            )
+            ax.scatter(
+                X[capped, 2],
+                d[capped],
+                s=70,
+                facecolors="none",
+                edgecolors=ORANGE,
+                label="not equilibrated",
+            )
+            ax.axhline(0, color=MUTED, lw=0.8)
+            ax.set_xlabel("H/d")
+            ax.set_ylabel(f"{OUT_NAMES[y]}: equilibrated / v1 - 1, %")
+            ax.set_title(f"Drift of {OUT_NAMES[y]} (bars: 2 se)")
+        fig.colorbar(sc, ax=axes[2], label="log10 Re")
+        axes[1].legend(fontsize=7)
+    fig.tight_layout()
+    return save(fig, out, "fig11_v2_equilibrium", dpi, V2_NOTE)
+
+
+def fig_v2_hetero(
+    noise: dict[str, Any], Xg: np.ndarray, maps: dict[str, np.ndarray], out: Path, dpi: int
+) -> list[Path]:
+    """Per-run standard errors with the smoothed noise model, and the likely part
+    of front (b) for the homoscedastic and heteroscedastic GPs."""
+    fig, axes = plt.subplots(1, 3, figsize=(12.0, 3.9))
+    ax = axes[0]
+    X = np.array(noise["train_x"])
+    for y, col in zip(("Nu_avg", "Nu_0", "P_star"), (BLUE, ORANGE, AQUA), strict=True):
+        ax.scatter(
+            X[:, 2],
+            100 * np.array(noise[y]["train_se_rel"]),
+            s=12,
+            color=col,
+            label=f"{OUT_NAMES[y]} (run)",
+        )
+        ax.scatter(
+            X[:, 2],
+            100 * np.array(noise[y]["smoothed_se_rel"]),
+            s=12,
+            marker="x",
+            color=col,
+            alpha=0.7,
+        )
+    ax.set_yscale("log")
+    ax.set_xlabel("H/d")
+    ax.set_ylabel("standard error of the window mean, %")
+    ax.set_title("Run noise (dots) and noise GP (crosses)")
+    ax.legend(fontsize=6.5)
+    for ax, name, title in zip(
+        axes[1:], ("v1", "hetero"), ("homoscedastic GP (v1)", "heteroscedastic GP"), strict=True
+    ):
+        cand, prob = maps[f"{name}_b_cand"].astype(int), maps[f"{name}_b_prob"]
+        keep = prob >= 0.05
+        sc = ax.scatter(
+            Xg[cand[keep], 2], Xg[cand[keep], 1], c=prob[keep], cmap="viridis", vmin=0, vmax=1, s=10
+        )
+        ax.set_xlabel("H/d")
+        ax.set_ylabel("L0/d")
+        ax.set_xlim(1.5, 12.5)
+        ax.set_ylim(4, 31)
+        ax.set_title(f"Front (b), P(Pareto) >= 0.05: {title}", fontsize=8.5)
+    fig.colorbar(sc, ax=axes[2], label="P(Pareto-optimal)")
+    fig.tight_layout()
+    return save(fig, out, "fig12_v2_hetero", dpi, V2_NOTE)

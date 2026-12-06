@@ -62,6 +62,8 @@ class GPState:
         alpha: (n,) K^-1 y_std.
         y_mean, y_std: output standardisation.
         noise: white-noise variance (standardised units).
+        fixed_noise: (n,) per-point noise variance added to the diagonal
+            (standardised units; zero for a homoscedastic fit).
     """
 
     Z: np.ndarray
@@ -71,6 +73,7 @@ class GPState:
     y_mean: float
     y_std: float
     noise: float
+    fixed_noise: np.ndarray | None = None
 
 
 class GP:
@@ -93,22 +96,32 @@ class GP:
         return self.state.kernel
 
     def fit(
-        self, X: np.ndarray, y: np.ndarray, kernel: Kernel | None = None, seed: int | None = None
+        self,
+        X: np.ndarray,
+        y: np.ndarray,
+        kernel: Kernel | None = None,
+        seed: int | None = None,
+        noise_var: np.ndarray | None = None,
     ) -> GP:
         """Fit to (n, d) inputs and (n,) outputs.
 
         With ``kernel`` given, its hyperparameters are kept and only the
         Cholesky factor is recomputed; otherwise they are optimised by maximum
         marginal likelihood with ``cfg.n_restarts`` random restarts.
+        ``noise_var`` (n,), in squared output units, is a known per-point noise
+        variance added to the kernel diagonal (heteroscedastic fit); the white
+        noise term is still fitted on top of it.
         """
         Z = scale_inputs(X, self.bounds)
         y = np.asarray(y, dtype=float)
         y_mean = float(y.mean())
         y_std = float(y.std()) if y.std() > 0 else 1.0
         ys = (y - y_mean) / y_std
+        fixed = None if noise_var is None else np.asarray(noise_var, dtype=float) / y_std**2
         if kernel is None:
             gpr = GaussianProcessRegressor(
                 kernel=make_kernel(self.cfg, Z.shape[1]),
+                alpha=1e-10 if fixed is None else fixed + 1e-10,
                 normalize_y=False,
                 n_restarts_optimizer=self.cfg.n_restarts,
                 random_state=self.cfg.seed if seed is None else seed,
@@ -118,7 +131,7 @@ class GP:
                 gpr.fit(Z, ys)
             kernel = gpr.kernel_
         K = kernel(Z)
-        K[np.diag_indices_from(K)] += 1e-10
+        K[np.diag_indices_from(K)] += 1e-10 if fixed is None else fixed + 1e-10
         L = np.linalg.cholesky(K)
         alpha = cho_solve((L, True), ys)
         self.state = GPState(
@@ -129,6 +142,7 @@ class GP:
             y_mean=y_mean,
             y_std=y_std,
             noise=_noise_level(kernel),
+            fixed_noise=fixed,
         )
         return self
 
@@ -138,11 +152,15 @@ class GP:
         k = self.state.kernel
         return k.k1(A, B)  # k1 is constant * Matern, k2 the white noise
 
-    def predict(self, X: np.ndarray, include_noise: bool = True) -> tuple[np.ndarray, np.ndarray]:
+    def predict(
+        self, X: np.ndarray, include_noise: bool = True, noise_var: np.ndarray | None = None
+    ) -> tuple[np.ndarray, np.ndarray]:
         """Predictive mean and standard deviation at (m, d) inputs, in output units.
 
         ``include_noise`` adds the fitted white-noise variance (prediction of a
-        new simulator output rather than of the latent function).
+        new simulator output rather than of the latent function) and, if given,
+        the known noise variance ``noise_var`` (m,) at the new inputs, in squared
+        output units (heteroscedastic fit).
         """
         if self.state is None:
             raise RuntimeError("GP is not fitted")
@@ -154,6 +172,8 @@ class GP:
         var = s.kernel.k1.diag(Zs) - np.einsum("ij,ij->j", v, v)
         if include_noise:
             var = var + s.noise
+            if noise_var is not None:
+                var = var + np.asarray(noise_var, dtype=float) / s.y_std**2
         var = np.maximum(var, 1e-12)
         return s.y_mean + s.y_std * mean, s.y_std * np.sqrt(var)
 

@@ -157,14 +157,23 @@ def equilibrium_points(cfg: Config, paths: Paths) -> list[tuple[float, ...]]:
 
 
 def build_jobs(cfg: Config, paths: Paths) -> list[V2Job]:
-    """All v2 jobs in priority order."""
+    """All v2 jobs in run order.
+
+    The plan put the whole mesh study first. Because other jobs on the machine
+    slowed every run about threefold, the finest level was moved to the end by
+    the author's decision (docs/DECISIONS.md, v2 execution notes): the coarse
+    and medium long windows, the medium bias reruns and the equilibrium
+    continuations run first, the fine-mesh runs last.
+    """
     ms = cfg.v2.mesh_study
-    jobs = [
+    finest = ms.levels[-1]
+    mesh = [
         V2Job("mesh", f"{lvl} {lab}", tuple(p), lvl, "series")
-        for lvl in reversed(ms.levels)  # most expensive first: they set the critical path
+        for lvl in reversed(ms.levels)
         for p, lab in zip(ms.points, ms.labels, strict=True)
     ]
-    in_mesh = [(j.x, j.mesh) for j in jobs]
+    jobs = [j for j in mesh if j.mesh != finest]
+    in_mesh = [(j.x, j.mesh) for j in mesh]
     jobs += [  # a point already run on this level in the mesh study is not repeated
         V2Job("bias", "medium rerun", x, cfg.v2.bias.level, "run")
         for x in bias_points(cfg, paths)
@@ -174,6 +183,7 @@ def build_jobs(cfg: Config, paths: Paths) -> list[V2Job]:
         V2Job("equilibrium", "continuation", x, cfg.mesh.production, "series")
         for x in equilibrium_points(cfg, paths)
     ]
+    jobs += [j for j in mesh if j.mesh == finest]
     return jobs
 
 
