@@ -1,0 +1,47 @@
+{
+  "mesh:846ff54327ac3ba3": {
+    "section": "mesh",
+    "label": "medium large H/d (aperiodic)",
+    "x": [
+      311.868650676,
+      18.6428207625,
+      11.4140160456
+    ],
+    "mesh": "medium",
+    "key": "846ff54327ac3ba3",
+    "error": "exit code -15 (log: /home/sameedakber/synjet-cooling-surrogate/runs/synjet/846ff54327ac3ba3/log.segment)",
+    "status": "failed",
+    "wall_s": 838.6124360561371,
+    "new_base_run": true
+  },
+  "mesh:0f73490c9531fd6f": {
+    "section": "mesh",
+    "label": "medium mid point (aperiodic)",
+    "x": [
+      316.2,
+      17.5,
+      7.0
+    ],
+    "mesh": "medium",
+    "key": "0f73490c9531fd6f",
+    "error": "exit code -15 (log: /home/sameedakber/synjet-cooling-surrogate/runs/synjet/0f73490c9531fd6f/log.segment)",
+    "status": "failed",
+    "wall_s": 838.6409723758698,
+    "new_base_run": false
+  },
+  "mesh:8603a5d7f3e83376": {
+    "section": "mesh",
+    "label": "medium periodic point",
+    "x": [
+      316.2,
+      17.5,
+      2.0
+    ],
+    "mesh": "medium",
+    "key": "8603a5d7f3e83376",
+    "error": "exit code -15 (log: /home/sameedakber/synjet-cooling-surrogate/runs/synjet/8603a5d7f3e83376/log.segment)",
+    "status": "failed",
+    "wall_s": 838.663815498352,
+    "new_base_run": false
+  }
+}

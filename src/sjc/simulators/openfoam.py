@@ -206,6 +206,30 @@ def _read_cycle_records(run_dir: Path) -> dict[int, list[float]]:
     return out
 
 
+def _drop_interrupted_segments(pp: Path, latest: float, period: float) -> list[Path]:
+    """Remove function-object output directories that start at or after ``latest``.
+
+    Each solver call writes its series into ``<fo>/<start time>/``. A call that
+    started at the last whole cycle and was interrupted left data beyond the
+    saved state; continuing from that state would interleave two histories.
+    """
+    removed = []
+    if not pp.exists():
+        return removed
+    for fo in pp.iterdir():
+        if not fo.is_dir():
+            continue
+        for seg in fo.iterdir():
+            try:
+                t0 = float(seg.name)
+            except ValueError:
+                continue
+            if seg.is_dir() and t0 >= latest - 1e-9 * period:
+                shutil.rmtree(seg)
+                removed.append(seg)
+    return removed
+
+
 def _one(series: tuple[np.ndarray, dict[str, np.ndarray]]) -> tuple[np.ndarray, np.ndarray]:
     t, cols = series
     (v,) = cols.values()
@@ -590,13 +614,12 @@ class SynJetSimulator:
         if base is not None and "cycle_Nu_0" in base.extra:
             v1 = np.asarray(base.extra["cycle_Nu_0"], dtype=float)
             nu0[base.n_cycles - len(v1) : base.n_cycles] = v1
-        x_faces = np.asarray(base.extra["x_faces_d"]) if base is not None else None
-        profiles = _read_cycle_records(run_dir)
-        if x_faces is not None:
-            order = np.argsort(x_faces)
-            for c, prof in profiles.items():
-                if 1 <= c <= n_cycles:
-                    nu0[c - 1] = float(np.interp(0.0, x_faces[order], np.asarray(prof)[order]))
+        strip_xy = parse_patch_vector((run_dir / "0" / "C").read_text(), STRIP)
+        x_faces = strip_xy[:, 0] / g.d
+        order = np.argsort(x_faces)
+        for c, prof in _read_cycle_records(run_dir).items():
+            if 1 <= c <= n_cycles:
+                nu0[c - 1] = float(np.interp(0.0, x_faces[order], np.asarray(prof)[order]))
         return {
             "x": list(x),
             "key": key,
@@ -620,6 +643,7 @@ class SynJetSimulator:
         n_target: int,
         stop: Callable[[dict[str, Any]], bool] | None = None,
         deadline: float | None = None,
+        resume_partial: bool = False,
     ) -> dict[str, Any]:
         """Continue a finished run, one period per solver call, to ``n_target`` cycles
         or until ``stop(series)`` is true; return :meth:`cycle_series`.
@@ -630,24 +654,38 @@ class SynJetSimulator:
         changed. Phase directories left by a snapshot cycle are removed and the
         write interval is reset to one period. No new cycle is started after
         ``deadline`` (epoch seconds); the series then has ``budget_stop`` set.
+
+        With ``resume_partial``, a run whose v1-protocol stage was interrupted
+        (no cached result, but whole cycles on disk) is continued from its last
+        whole cycle without a v1 result; the strip profiles of its earlier
+        cycles were not kept, so their Nu_0 is NaN. Function-object output of an
+        interrupted solver call (a segment that started at the last whole cycle)
+        is removed before continuing.
         """
         cfg = self.cfg
         x = tuple(canonical_x(x))
         key = self.cache_key(x)
         run_dir = self.runs_dir / key
-        base = self.run(x)
-        if not (run_dir / DONE_MARKER).exists():
+        partial = (
+            resume_partial
+            and self.cache.get(key) is None
+            and run_dir.exists()
+            and any(t > 0 for t in _time_dirs(run_dir))
+        )
+        base = None if partial else self.run(x)
+        if not partial and not (run_dir / DONE_MARKER).exists():
             raise SimulationError("raw run directory missing; cannot continue", run_dir)
         P = synjet_context(cfg, x, self.variant)["period"]
         timeout = cfg.openfoam.timeout_s
         dirs = _time_dirs(run_dir)
         latest = max(dirs)
         n = round(latest / P)
-        if abs(latest - n * P) > 1e-6 * P or n < base.n_cycles:
+        if abs(latest - n * P) > 1e-6 * P or (base is not None and n < base.n_cycles):
             raise SimulationError(f"latest time {latest} s is not a whole cycle", run_dir)
         for t, d in dirs.items():
             if 0.0 < t < latest - 1e-9 * P:
                 shutil.rmtree(d)
+        _drop_interrupted_segments(run_dir / "postProcessing", latest, P)
         self._set_control(run_dir, end=n * P, write_interval=P)
         records = _read_cycle_records(run_dir)
         if n not in records:

@@ -113,7 +113,7 @@ def equilibrium_stop(cfg: Config) -> Callable[[dict[str, Any]], bool]:
     return stop
 
 
-def _corner_points(cfg: Config) -> list[tuple[float, ...]]:
+def corner_points(cfg: Config) -> list[tuple[float, ...]]:
     v = cfg.verification
     pts = [(r, s, h) for r in v.corner_re for s in v.corner_l0 for h in v.corner_h]
     return [*pts, tuple(v.mid_point)]
@@ -149,7 +149,7 @@ def bias_points(cfg: Config, paths: Paths) -> list[tuple[float, ...]]:
 
 def equilibrium_points(cfg: Config, paths: Paths) -> list[tuple[float, ...]]:
     """E0 corners and centre, then the E4 check points (distinct)."""
-    out = _corner_points(cfg)
+    out = corner_points(cfg)
     for x in _check_points(paths):
         if not any(np.allclose(x, y, rtol=1e-9) for y in out):
             out.append(x)
@@ -254,7 +254,10 @@ def run(cfg: Config, paths: Paths, retry_failed: bool = False) -> dict[str, Any]
                         mesh_target(cfg) if j.section == "mesh" else cfg.v2.equilibrium.max_cycles
                     )
                     stop = mesh_stop(cfg) if j.section == "mesh" else equilibrium_stop(cfg)
-                    s = sim.extend(j.x, target, stop, deadline=budget.deadline)
+                    finest = j.section == "mesh" and j.mesh == cfg.v2.mesh_study.levels[-1]
+                    s = sim.extend(
+                        j.x, target, stop, deadline=budget.deadline, resume_partial=finest
+                    )
                     write_json(series_path(paths, key), s)
                     rec.update(n_cycles=s["n_cycles"], budget_stop=bool(s.get("budget_stop")))
                 status = "done"

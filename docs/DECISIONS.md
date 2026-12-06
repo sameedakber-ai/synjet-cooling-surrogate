@@ -410,12 +410,23 @@ Analyses added after seeing v2 results are labelled post hoc.
   each solver process received about a third of a core, and the v2 runs took
   about three times longer per cycle than the v1 runs. The 24-hour budget is
   wall time and was not extended for this.
-- **Run order changed (author's decision, 25 minutes into the budget).** At
-  that speed the three fine-mesh runs, first in the planned order, would have
+- **Run order changed (author's decision).** At the speed seen in the first
+  minutes, the three fine-mesh runs, first in the planned order, would have
   used the whole budget and left the medium bias reruns and the equilibrium
   continuations unrun. The author chose to run the fine-mesh runs last: the
   coarse and medium long windows at the three points first (they show whether
   the v1 coarse-medium difference is resolved against the noise), then the
   medium bias reruns, then the equilibrium continuations, then the fine mesh
-  (needed only for the Richardson extrapolation). The 25 minutes of fine-mesh
-  cycles already run were discarded; the budget clock was not reset.
+  (needed only for the Richardson extrapolation). The decision took effect
+  4.5 hours into the budget; by then the fine-mesh runs had reached 19, 42 and
+  12 cycles (mid point, periodic point, large spacing). They were stopped,
+  not discarded, and are continued from their last whole cycle when their
+  turn comes. The budget clock was not reset.
+- **Interrupted runs.** Output that an interrupted solver call wrote beyond
+  the last saved cycle is removed before a run is continued. The mid-point
+  and large-spacing fine-mesh runs were interrupted during their v1-protocol
+  stage, which keeps the strip profile of the latest cycle only, so Nu_0 is
+  missing for their cycles before 19 and 12; for the mid-point fine run the
+  Nu_0 window therefore holds 42 of the 45 cycles (cycles 19 to 60). Nu_avg
+  and P* come from the function-object series and are complete. These two
+  runs have no v1-protocol result.

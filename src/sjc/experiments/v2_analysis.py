@@ -43,6 +43,7 @@ from sjc.experiments.v2_cfd import (
 )
 from sjc.nondim import from_z, to_z
 from sjc.pareto import pareto_mask, pareto_probability, screen_candidates
+from sjc.postprocess import trend_per_cycle
 from sjc.simulators.base import SimResult
 from sjc.surrogates.field_pod_gp import FieldPODGP, relative_l2
 from sjc.surrogates.gp import GP, length_scales, sample_latent
@@ -132,9 +133,16 @@ def mesh_level_stats(cfg: Config, s: dict[str, Any]) -> dict[str, Any]:
     }
     for name in Y_COLS:
         v = s[SERIES_OF[name]][w]
-        if np.any(~np.isfinite(v)):
-            raise ValueError(f"missing {name} values in the window of {s['key']}")
+        ok = np.isfinite(v)
+        if not ok.all():
+            # Nu_0 of cycles whose strip profile was not kept (an interrupted
+            # fine-mesh run, docs/DECISIONS.md): only the window's later cycles
+            first = int(np.argmax(ok))
+            if not ok[first:].all():
+                raise ValueError(f"gaps in {name} inside the window of {s['key']}")
+            v = v[first:]
         out[name] = _bm_dict(batch_means(v, ms.batch))
+        out[name]["n_cycles"] = len(v)
     return out
 
 
@@ -307,6 +315,7 @@ def equilibrium(cfg: Config, paths: Paths) -> dict[str, Any]:
             storage_end=r_s,
             closure_end=r_c,
             closure_ok=r_c < eq.closure_rel,
+            trend_end=trend_per_cycle(s["Nu_avg"][n_end - eq.window : n_end]),
             regime_v1=r.extra.get("regime"),
         )
         run_q = [

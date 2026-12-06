@@ -477,6 +477,8 @@ def run(cfg: Config, paths: Paths) -> dict[str, Any]:
     s = build_summary(cfg, paths)
     s["runtime_table"] = runtime_table(paths)
     s["regimes"] = regime_stats(paths)
+    if paths.backend == "openfoam":
+        s["v2"] = v2_block(cfg, paths)
     made = make_figures(cfg, paths)
     s["figures"] = sorted(p.name for p in made)
     summary_path = paths.results / (
@@ -530,3 +532,144 @@ def check_docs(paths: Paths) -> list[str]:
                     f"{tpl}: number '{m.group()}' typed outside a placeholder: {line.strip()[:90]}"
                 )
     return problems
+
+
+# ---------------------------------------------------------------- v2 summary
+V2_NAMES = {"Nu_avg": "Nu_avg", "Nu_0": "Nu_0", "P_star": "P*"}
+
+
+def _pm(rel: float | None, se: float | None) -> str:
+    if rel is None or se is None or not math.isfinite(rel):
+        return "n/a"
+    return f"{100 * abs(rel):.2f}% +- {100 * se:.2f}%"
+
+
+def v2_block(cfg: Config, paths: Paths) -> dict[str, Any] | None:
+    """v1 gates with their v2 values, the new v2 checks, and the v2 numbers used
+    in the README (from results/v2/v2.json and results/v1/summary.json)."""
+    v2 = _maybe(paths.result("v2", "v2.json"))
+    v1s = _maybe(paths.results / "v1" / "summary.json")
+    if v2 is None or v1s is None:
+        return None
+    t = cfg.targets
+    limits = {"Nu_avg": t.mesh_nu_avg_rel, "Nu_0": t.mesh_nu0_rel, "P_star": t.mesh_p_rel}
+    mesh = {p["label"]: p for p in v2["mesh"]["points"]}
+    lv = cfg.v2.mesh_study.levels
+    cm_key = f"{lv[0]}_vs_{lv[1]}"
+    eq = v2["equilibrium"]
+    variants = v2["variants"]
+    corrected = variants.get("equilibrium_corrected")
+    rows = []
+    for g in v1s["gates"]:
+        name = g["name"]
+        v2_val, basis, status = "not rerun", "unchanged", g["status"]
+        for label, prefix in (
+            (cfg.v2.mesh_study.labels[0], "mid point: mesh"),
+            (cfg.v2.mesh_study.labels[1], "periodic point, post hoc: mesh"),
+        ):
+            if name.startswith(prefix):
+                y = next(k for k, nm in V2_NAMES.items() if name.endswith(", " + nm))
+                pair = mesh.get(label, {}).get("pairs", {}).get(cm_key)
+                if pair:
+                    v2_val = _pm(pair[y]["rel"], pair[y]["se"])
+                    basis = "45-cycle windows, +- 1 standard error"
+                    status = "pass" if abs(pair[y]["rel"]) < limits[y] else "FAIL"
+                else:
+                    v2_val, basis, status = "pending", "not run (budget)", "n/a"
+        if name.startswith("strip heat in vs open-boundary heat out"):
+            corner_rows = _corner_rows(cfg, eq)
+            if corner_rows:
+                worst = max(r["imbalance_end"] for r in corner_rows)
+                v2_val = _pct(worst, 2)
+                basis = f"after continuation, worst of {len(corner_rows)} E0 runs"
+                status = "pass" if worst < t.energy_rel else "FAIL"
+        if name.startswith("corners: usable") and _corner_rows(cfg, eq):
+            cr = _corner_rows(cfg, eq)
+            n_ok = sum(abs(r["trend_end"]) < cfg.periodic.tolerance for r in cr)
+            v2_val, basis = f"{n_ok} of {len(cr)}", "trend test on the final 15-cycle window"
+            status = "pass" if n_ok == len(cr) else "FAIL"
+        if name.startswith("corners: Nu_avg increases with Re") and _corner_rows(cfg, eq):
+            n_up, n_pairs = _re_monotone(cfg, _corner_rows(cfg, eq))
+            if n_pairs:
+                v2_val, basis = f"{n_up} of {n_pairs}", "equilibrated values"
+                status = "pass" if n_up == n_pairs else "FAIL"
+        if corrected is not None and g["id"] in ("E1", "E4"):
+            v2_val, status = _v2_e1e4(name, corrected, t)
+            basis = "equilibration-corrected targets"
+        rows.append(
+            {
+                "id": g["id"],
+                "name": name,
+                "target": g["target"],
+                "v1": g["value"],
+                "v1_status": g["status"],
+                "v2": v2_val,
+                "v2_status": status,
+                "basis": basis,
+            }
+        )
+    return {
+        "gates": rows,
+        "mesh": v2["mesh"],
+        "bias": {k: v for k, v in v2["bias"].items() if k != "rows"},
+        "bias_rows": v2["bias"]["rows"],
+        "equilibrium": {k: v for k, v in eq.items() if k != "rows"},
+        "equilibrium_rows": [{k: v for k, v in r.items() if k != "trace"} for r in eq["rows"]],
+        "variants": {
+            k: {kk: vv for kk, vv in v.items() if kk not in ("fronts",)}
+            | {"fronts": {f: _front_brief(v["fronts"][f]) for f in ("a", "b")}}
+            | {"H_d_optimum": v["fronts"]["H_d_optimum"]}
+            for k, v in variants.items()
+        },
+        "prob_change": v2["prob_change"],
+        "hetero_noise": {k: v for k, v in v2["hetero_noise"].items() if k in V2_NAMES},
+    }
+
+
+def _front_brief(f: dict[str, Any]) -> dict[str, Any]:
+    return {k: f[k] for k in ("n_front", "n_likely", "likely_H_d_median", "likely_L0_d_median")}
+
+
+def _corner_rows(cfg: Config, eq: dict[str, Any]) -> list[dict[str, Any]]:
+    from sjc.experiments.v2_cfd import corner_points
+
+    pts = corner_points(cfg)
+    out = []
+    for r in eq["rows"]:
+        if r.get("available") and any(np.allclose(r["x"], p, rtol=1e-9) for p in pts):
+            out.append(r)
+    return out
+
+
+def _re_monotone(cfg: Config, rows: list[dict[str, Any]]) -> tuple[int, int]:
+    v = cfg.verification
+    lo, hi = min(v.corner_re), max(v.corner_re)
+    n_up = n = 0
+    for s in v.corner_l0:
+        for h in v.corner_h:
+            a = next((r for r in rows if np.allclose(r["x"], (lo, s, h), rtol=1e-9)), None)
+            b = next((r for r in rows if np.allclose(r["x"], (hi, s, h), rtol=1e-9)), None)
+            if a and b:
+                n += 1
+                n_up += b["Nu_avg"]["end"] > a["Nu_avg"]["end"]
+    return n_up, n
+
+
+def _v2_e1e4(name: str, var: dict[str, Any], t: Any) -> tuple[str, str]:
+    sc = var["scalars"]
+    for y, nm in V2_NAMES.items():
+        if name == f"holdout R2 {nm}":
+            v = sc[y]["r2"]
+            return f"{v:.3f}", "pass" if v >= t.holdout_r2 else "FAIL"
+        if name.startswith(f"90% coverage {nm} "):
+            v = sc[y]["coverage"]
+            lo, hi = t.coverage_range
+            return _pct(v, 0), "pass" if lo <= v <= hi else "FAIL"
+    if name.startswith("Nu(x) median"):
+        v = var["field_rel_l2_median"]
+        return _pct(v, 2), "pass" if v <= t.field_rel_l2_median else "FAIL"
+    for k in ("a", "b"):
+        if name.startswith(f"front ({k})"):
+            c = var["checks"][k]
+            return f"{c['n_ok']} of {c['n']}", "pass" if c["n_ok"] == c["n"] else "FAIL"
+    return "n/a", "n/a"
