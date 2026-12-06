@@ -110,3 +110,19 @@ def check_docs(config: Path = CONFIG, backend: str = BACKEND) -> None:
 
 if __name__ == "__main__":
     app()
+
+
+@app.command("v2-cfd")
+def v2_cfd_cmd(config: Path = CONFIG, retry_failed: bool = False) -> None:
+    """v2 CFD: mesh study, medium-mesh bias reruns, equilibrium continuations."""
+    from sjc.experiments import v2_cfd
+
+    v2_cfd.run(*_setup(config, "openfoam"), retry_failed=retry_failed)
+
+
+@app.command("v2-status")
+def v2_status_cmd() -> None:
+    """Print the v2 CFD manifest."""
+    from sjc.experiments import v2_cfd
+
+    print(v2_cfd.status_table(Paths(REPO, "openfoam")))

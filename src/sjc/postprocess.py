@@ -149,6 +149,26 @@ def window_integral(t: np.ndarray, y: np.ndarray, t0: float, t1: float) -> float
     return float(np.sum(0.5 * (yy[1:] + yy[:-1]) * np.diff(tt)))
 
 
+def interval_integrals(t: np.ndarray, y: np.ndarray, edges: np.ndarray) -> np.ndarray:
+    """Trapezoidal integrals of y(t) over consecutive intervals [edges[k], edges[k + 1]].
+
+    Equal to :func:`window_integral` on each interval (linear interpolation at
+    the interval ends), computed from one cumulative integral, so the cost is
+    linear in the series length. Returns shape (len(edges) - 1,).
+    """
+    t = np.asarray(t, dtype=float)
+    y = np.asarray(y, dtype=float)
+    e = np.asarray(edges, dtype=float)
+    tol = 1e-9 * float(np.min(np.diff(e)))
+    if e[0] < t[0] - tol or e[-1] > t[-1] + tol:
+        raise ValueError(f"intervals [{e[0]}, {e[-1]}] outside the series [{t[0]}, {t[-1]}]")
+    F = np.concatenate([[0.0], np.cumsum(0.5 * (y[1:] + y[:-1]) * np.diff(t))])
+    i = np.clip(np.searchsorted(t, e, side="right") - 1, 0, len(t) - 2)
+    ye = np.interp(e, t, y)
+    Fe = F[i] + 0.5 * (y[i] + ye) * (e - t[i])
+    return np.diff(Fe)
+
+
 def window_mean(t: np.ndarray, y: np.ndarray, t0: float, t1: float) -> float:
     """Time-weighted mean of y over [t0, t1]."""
     return window_integral(t, y, t0, t1) / (t1 - t0)

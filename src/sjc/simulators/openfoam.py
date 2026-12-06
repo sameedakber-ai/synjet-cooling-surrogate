@@ -26,6 +26,7 @@ import shutil
 import signal
 import subprocess
 import time
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -41,6 +42,7 @@ from sjc.postprocess import (
     actuation_power,
     cycle_means,
     energy_balance,
+    interval_integrals,
     mass_balance,
     merge_segments,
     parse_field_value,
@@ -62,6 +64,7 @@ log = logging.getLogger(__name__)
 SEGMENT_LOG = "log.segment"
 SUMMARY_LOG = "log.summary"
 DONE_MARKER = "sjc_done.json"
+CYCLE_RECORDS = "sjc_v2_cycles.jsonl"  # per-cycle strip profiles of v2 continuations
 BACKEND_VERSION = 2  # bump when parsing or the run protocol changes
 STRIP, SLOT, OPEN = "strip", "slotInlet", ("left", "right")
 
@@ -188,6 +191,19 @@ def read_series(pp: Path, fo: str, name: str) -> tuple[np.ndarray, dict[str, np.
     if not segs:
         raise FileNotFoundError(f"no {name} under {pp / fo}")
     return merge_segments(segs)
+
+
+def _read_cycle_records(run_dir: Path) -> dict[int, list[float]]:
+    """Strip profiles (Nu on the strip faces) of continued cycles, by cycle number."""
+    p = Path(run_dir) / CYCLE_RECORDS
+    if not p.exists():
+        return {}
+    out = {}
+    for line in p.read_text().splitlines():
+        if line.strip():
+            r = json.loads(line)
+            out[int(r["cycle"])] = r["nu_faces"]
+    return out
 
 
 def _one(series: tuple[np.ndarray, dict[str, np.ndarray]]) -> tuple[np.ndarray, np.ndarray]:
@@ -520,6 +536,162 @@ class SynJetSimulator:
             key=key,
             extra=extra,
         )
+
+    # ---- v2: continuation of a finished run --------------------------------
+    def cycle_series(self, x: tuple[float, ...], n_cycles: int) -> dict[str, Any]:
+        """Per-cycle outputs of cycles 1..n_cycles from the run's function-object series.
+
+        Returns arrays of shape (n_cycles,): ``Nu_avg`` (strip), ``P_hyd`` (W/m),
+        ``P_star``, ``q_in``, ``q_out`` and ``storage`` (K m^3, see
+        ``postprocess.EnergyBalance``), and ``Nu_0`` (NaN for cycles whose
+        strip profile was not kept: v1 cycles before the averaging window).
+        """
+        cfg = self.cfg
+        g, f = cfg.geometry, cfg.fluid
+        x = tuple(canonical_x(x))
+        key = self.cache_key(x)
+        run_dir = self.runs_dir / key
+        ctx = synjet_context(cfg, x, self.variant)
+        P = ctx["period"]
+        pp = run_dir / "postProcessing"
+        edges = P * np.arange(n_cycles + 1)
+        t_s, flux = _one(read_series(pp, "stripFlux", "surfaceFieldValue.dat"))
+        nu = interval_integrals(t_s, self._strip_nu(flux), edges) / P
+        slot_conv = read_series(pp, "slotConv", "surfaceFieldValue.dat")
+        t_c = slot_conv[0]
+        # same integrand as postprocess.actuation_power
+        w = -(f.rho / g.depth) * (
+            _col(slot_conv, "sum(p)") + 0.5 * _col(slot_conv, "sum(magSqr(U))")
+        )
+        p_hyd = interval_integrals(t_c, w, edges) / P
+        open_conv = read_series(pp, "openConv", "surfaceFieldValue.dat")
+        T_inf = ctx["T_inf"]
+        alpha = f.diffusivity
+        q_in = alpha * interval_integrals(t_s, flux, edges)
+        q_out = np.zeros(n_cycles)
+        for conv, phi, diff in (
+            (
+                (t_c, _col(slot_conv, "sum(T)")),
+                _one(read_series(pp, "slotPhi", "surfaceFieldValue.dat")),
+                _one(read_series(pp, "slotDiff", "surfaceFieldValue.dat")),
+            ),
+            (
+                (open_conv[0], _col(open_conv, "sum(T)")),
+                _one(read_series(pp, "openPhi", "surfaceFieldValue.dat")),
+                _one(read_series(pp, "openDiff", "surfaceFieldValue.dat")),
+            ),
+        ):
+            q_out += interval_integrals(*conv, edges) - T_inf * interval_integrals(*phi, edges)
+            q_out -= alpha * interval_integrals(*diff, edges)
+        t_i, T_i = _one(read_series(pp, "Tint", "volFieldValue.dat"))
+        storage = np.diff(np.interp(edges, t_i, T_i))
+        nu0 = np.full(n_cycles, np.nan)
+        base = self.cache.get(key)
+        if base is not None and "cycle_Nu_0" in base.extra:
+            v1 = np.asarray(base.extra["cycle_Nu_0"], dtype=float)
+            nu0[base.n_cycles - len(v1) : base.n_cycles] = v1
+        x_faces = np.asarray(base.extra["x_faces_d"]) if base is not None else None
+        profiles = _read_cycle_records(run_dir)
+        if x_faces is not None:
+            order = np.argsort(x_faces)
+            for c, prof in profiles.items():
+                if 1 <= c <= n_cycles:
+                    nu0[c - 1] = float(np.interp(0.0, x_faces[order], np.asarray(prof)[order]))
+        return {
+            "x": list(x),
+            "key": key,
+            "variant": asdict(self.variant),
+            "n_cycles": n_cycles,
+            "n_v1": base.n_cycles if base is not None else 0,
+            "period_s": P,
+            "Nu_avg": nu,
+            "Nu_0": nu0,
+            "P_hyd": p_hyd,
+            "P_star": np.array([power_star(v, f.rho, ctx["U0"], g.d) for v in p_hyd]),
+            "q_in": q_in,
+            "q_out": q_out,
+            "storage": storage,
+            "n_cells": ctx["n_cells"],
+        }
+
+    def extend(
+        self,
+        x: np.ndarray | tuple[float, ...],
+        n_target: int,
+        stop: Callable[[dict[str, Any]], bool] | None = None,
+        deadline: float | None = None,
+    ) -> dict[str, Any]:
+        """Continue a finished run, one period per solver call, to ``n_target`` cycles
+        or until ``stop(series)`` is true; return :meth:`cycle_series`.
+
+        The v1 result (``run``) is computed first if it is not cached. The raw run
+        directory must exist. The strip profile of every new cycle is appended to
+        ``sjc_v2_cycles.jsonl`` in the run directory; the cached v1 result is not
+        changed. Phase directories left by a snapshot cycle are removed and the
+        write interval is reset to one period. No new cycle is started after
+        ``deadline`` (epoch seconds); the series then has ``budget_stop`` set.
+        """
+        cfg = self.cfg
+        x = tuple(canonical_x(x))
+        key = self.cache_key(x)
+        run_dir = self.runs_dir / key
+        base = self.run(x)
+        if not (run_dir / DONE_MARKER).exists():
+            raise SimulationError("raw run directory missing; cannot continue", run_dir)
+        P = synjet_context(cfg, x, self.variant)["period"]
+        timeout = cfg.openfoam.timeout_s
+        dirs = _time_dirs(run_dir)
+        latest = max(dirs)
+        n = round(latest / P)
+        if abs(latest - n * P) > 1e-6 * P or n < base.n_cycles:
+            raise SimulationError(f"latest time {latest} s is not a whole cycle", run_dir)
+        for t, d in dirs.items():
+            if 0.0 < t < latest - 1e-9 * P:
+                shutil.rmtree(d)
+        self._set_control(run_dir, end=n * P, write_interval=P)
+        records = _read_cycle_records(run_dir)
+        if n not in records:
+            self._append_record(run_dir, n, dirs[latest])
+        series = self.cycle_series(x, n)
+        t_start = time.perf_counter()
+        budget_stop = False
+        while n < n_target and not (stop is not None and stop(series)):
+            if deadline is not None and time.time() >= deadline:
+                budget_stop = True
+                break
+            n += 1
+            self._set_control(run_dir, end=n * P, write_interval=P)
+            remaining = timeout - (time.perf_counter() - t_start)
+            if remaining <= 0:
+                raise SimulationError("timeout", run_dir / SEGMENT_LOG)
+            try:
+                proc = _bash(f"foamRun > {SEGMENT_LOG} 2>&1", cfg, run_dir, remaining)
+            except subprocess.TimeoutExpired as exc:
+                raise SimulationError("timeout", run_dir / SEGMENT_LOG) from exc
+            if proc.returncode != 0:
+                raise SimulationError(f"exit code {proc.returncode}", run_dir / SEGMENT_LOG)
+            seg = _segment_stats((run_dir / SEGMENT_LOG).read_text())
+            with (run_dir / SUMMARY_LOG).open("a") as fh:
+                fh.write(json.dumps({"cycle": n, "v2": True, **seg}) + "\n")
+            dirs = _time_dirs(run_dir)
+            latest = max(dirs)
+            if abs(latest - n * P) > 1e-6 * P:
+                raise SimulationError(f"last write at {latest} s, expected {n * P}", run_dir)
+            self._append_record(run_dir, n, dirs[latest])
+            for t, d in dirs.items():
+                if 0.0 < t < latest - 1e-9 * P:
+                    shutil.rmtree(d)
+            series = self.cycle_series(x, n)
+            log.info("%s cycle %d: Nu_avg %.3f", key, n, series["Nu_avg"][-1])
+        series["extend_wall_s"] = time.perf_counter() - t_start
+        series["budget_stop"] = budget_stop
+        return series
+
+    def _append_record(self, run_dir: Path, cycle: int, time_dir: Path) -> None:
+        g = parse_patch_vector((time_dir / "grad(T)Mean").read_text(), STRIP)
+        prof = g[:, 1] * self.cfg.geometry.d / self.cfg.fluid.dT_strip
+        with (run_dir / CYCLE_RECORDS).open("a") as fh:
+            fh.write(json.dumps({"cycle": cycle, "nu_faces": prof.tolist()}) + "\n")
 
     def _snapshot_cycle(self, run_dir: Path, key: str, x: tuple[float, ...], n_cycles: int) -> Path:
         """Run one more cycle writing ``n_phase`` fields; save U, T and vorticity.
