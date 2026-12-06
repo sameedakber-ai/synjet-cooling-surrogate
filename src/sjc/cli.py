@@ -128,6 +128,32 @@ def v2_status_cmd() -> None:
     print(v2_cfd.status_table(Paths(REPO, "openfoam")))
 
 
+@app.command("v2-salvage")
+def v2_salvage_cmd(
+    re_: float = typer.Option(..., "--re"),
+    l0_d: float = typer.Option(..., "--l0-d"),
+    h_d: float = typer.Option(..., "--h-d"),
+    mesh: str = typer.Option(...),
+    n_cycles: int = typer.Option(...),
+    reason: str = typer.Option(...),
+    config: Path = CONFIG,
+) -> None:
+    """Store the series of a continuation whose saved state was lost, up to n_cycles."""
+    from sjc.experiments import v2_cfd
+
+    cfg, paths = _setup(config, "openfoam")
+    s = v2_cfd.salvage(cfg, paths, (re_, l0_d, h_d), mesh, n_cycles, reason)
+    print(f"{s['key']}: {s['n_cycles']} cycles stored")
+
+
+@app.command("v2-record-salvaged")
+def v2_record_salvaged_cmd() -> None:
+    """Mark salvaged jobs in the manifest (only while no v2 driver runs)."""
+    from sjc.experiments import v2_cfd
+
+    print(v2_cfd.record_salvaged(Paths(REPO, "openfoam")))
+
+
 @app.command("v2-analyse")
 def v2_analyse_cmd(config: Path = CONFIG) -> None:
     """v2 analyses: mesh study and bias, equilibrium, heteroscedastic GPs (no CFD)."""

@@ -333,7 +333,12 @@ def equilibrium(cfg: Config, paths: Paths) -> dict[str, Any]:
         if n_eq is not None and n_eq == max(n_v1, eq.window):
             status = "balanced at v1"
         if n_eq is None:
-            status += " (cap)" if n_have >= eq.max_cycles else " (stopped by budget)"
+            if n_have >= eq.max_cycles:
+                status += " (cap)"
+            elif s.get("interrupted"):
+                status += " (interrupted)"
+            else:
+                status += " (stopped by budget)"
         n_end = n_eq if n_eq is not None else n_have
         imb_v1 = 1.0 - r.extra["energy_q_out"] / r.extra["energy_q_in"]
         r_q, r_s, r_c = balance_ratios(s["q_in"], s["q_out"], s["storage"], n_end, eq.window)

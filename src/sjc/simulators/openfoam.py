@@ -200,7 +200,8 @@ def _read_cycle_records(run_dir: Path) -> dict[int, list[float]]:
         return {}
     out = {}
     for line in p.read_text().splitlines():
-        if line.strip():
+        # an unclean host shutdown can leave a line of NUL bytes; it holds no record
+        if line.strip("\x00 \t"):
             r = json.loads(line)
             out[int(r["cycle"])] = r["nu_faces"]
     return out

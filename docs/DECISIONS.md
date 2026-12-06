@@ -440,3 +440,18 @@ Analyses added after seeing v2 results are labelled post hoc.
   compared over identical windows (cycles 16 to 60 and 46 to 90). The planned
   comparison is reported as planned; the same-window comparisons are
   labelled post hoc.
+- **Host restart.** At about 23:11 on 2026-12-06, 15.6 hours into the budget,
+  the host (a WSL virtual machine) restarted and stopped the driver. The two
+  equilibrium continuations in progress, at (446.7, 10.6, 6.0) and
+  (188.4, 13.1, 6.25), were writing a cycle at that moment; the files of that
+  write were left empty, and the previous cycle had already been removed, so
+  neither run can be continued. Rerunning both from the start would have
+  taken the processor time the fine-mesh runs need. Instead their per-cycle
+  series up to the last cycle that finished before the restart (84 and 64
+  cycles; heat closure 0.1% over the last cycles, as in the other runs) is
+  stored with an `interrupted` flag (`sjc v2-salvage`), and they are reported
+  as "not equilibrated (interrupted)". Raw run files were not edited; a line
+  of NUL bytes that the restart left at the end of one run's cycle record is
+  skipped when read. The fine-mesh runs, paused at their last saved cycle,
+  were unaffected and were continued. The 27 minutes without a driver count
+  against the budget.

@@ -290,6 +290,48 @@ def _job_id(cfg: Config, paths: Paths, j: V2Job) -> str:
     return f"{j.section}:{_sim(cfg, paths, j.mesh).cache_key(j.x)}"
 
 
+def salvage(
+    cfg: Config, paths: Paths, x: tuple[float, ...], mesh: str, n_cycles: int, reason: str
+) -> dict[str, Any]:
+    """Store the series of a continuation that cannot be resumed, up to ``n_cycles``.
+
+    Used when the run's last saved state was lost (for example an unclean host
+    shutdown during a write): the per-cycle series up to the last cycle that
+    finished before the interruption is kept, marked ``interrupted``, and the
+    run is reported as such, never as equilibrated. Raw run files are not
+    changed. Returns the stored series (arrays as lists).
+    """
+    sim = _sim(cfg, paths, mesh)
+    s = sim.cycle_series(x, n_cycles)
+    for k in ("Nu_avg", "P_star", "q_in", "q_out", "storage"):
+        if not np.all(np.isfinite(np.asarray(s[k], dtype=float))):
+            raise ValueError(f"{k} is not finite over cycles 1..{n_cycles}")
+    s["interrupted"] = reason
+    write_json(series_path(paths, s["key"]), s)
+    return s
+
+
+def record_salvaged(paths: Paths) -> list[str]:
+    """Mark in the manifest the failed jobs whose series were salvaged.
+
+    Call only while no driver is running (the driver rewrites the manifest).
+    Returns the job ids changed.
+    """
+    mp = v2_dir(paths) / "cfd_manifest.json"
+    m = read_json(mp)
+    changed = []
+    for job_id, rec in m.items():
+        p = series_path(paths, rec["key"])
+        if rec["status"] != "failed" or not p.exists():
+            continue
+        s = read_json(p)
+        if s.get("interrupted"):
+            rec.update(status="interrupted", n_cycles=s["n_cycles"], interrupted=s["interrupted"])
+            changed.append(job_id)
+    write_json(mp, m)
+    return changed
+
+
 def status_table(paths: Paths) -> str:
     """Plain-text summary of the manifest (for progress checks)."""
     p = v2_dir(paths) / "cfd_manifest.json"

@@ -159,3 +159,11 @@ def test_mesh_stop_rule_matches_window_end(cfg):
     s = _series(60)
     assert stop(s)
     assert not stop({**_series(61), "n_cycles": 61})  # only at the planned checkpoints
+
+
+def test_cycle_records_skip_nul_residue(tmp_path):
+    from sjc.simulators.openfoam import CYCLE_RECORDS, _read_cycle_records
+
+    good = '{"cycle": 31, "nu_faces": [1.0, 2.0]}\n'
+    (tmp_path / CYCLE_RECORDS).write_bytes(good.encode() + b"\x00" * 50 + b"\n")
+    assert _read_cycle_records(tmp_path) == {31: [1.0, 2.0]}
