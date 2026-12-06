@@ -430,3 +430,13 @@ Analyses added after seeing v2 results are labelled post hoc.
   Nu_0 window therefore holds 42 of the 45 cycles (cycles 19 to 60). Nu_avg
   and P* come from the function-object series and are complete. These two
   runs have no v1-protocol result.
+- **Large-spacing point: same-window comparison (post hoc).** The medium-mesh
+  run at (311.9, 18.6, 11.4) failed the window drift test at 60, 75 and 90
+  cycles (its strip Nusselt number keeps falling slowly), so its planned
+  window is cycles 46 to 90 while the coarse run's is 16 to 60. Comparing
+  different windows mixes the drift into the mesh difference. After seeing
+  this, the coarse run at that point was also continued to 90 cycles
+  (outside the queue, about 20 minutes), and both meshes are additionally
+  compared over identical windows (cycles 16 to 60 and 46 to 90). The planned
+  comparison is reported as planned; the same-window comparisons are
+  labelled post hoc.

@@ -181,6 +181,8 @@ def mesh_study(cfg: Config, paths: Paths) -> dict[str, Any]:
                     "target": target[y],
                     "within_target": abs(d.rel) < target[y],
                 }
+            if lv[a]["window"] != lv[b]["window"]:
+                row["post_hoc_same_window"] = same_window_pairs(cfg, paths, x, a, b)
             pairs[f"{a}_vs_{b}"] = row
         rich = {}
         if all(lv.get(level) is not None for level in ms.levels):
@@ -211,6 +213,35 @@ def mesh_study(cfg: Config, paths: Paths) -> dict[str, Any]:
             }
         )
     return {"points": points, "levels": ms.levels}
+
+
+def same_window_pairs(
+    cfg: Config, paths: Paths, x: tuple[float, ...], a: str, b: str
+) -> list[dict[str, Any]]:
+    """Post hoc: levels a and b compared over identical cycle windows (the
+    planned window cycles 16 to 60, and the last 45 cycles both runs have),
+    for runs whose planned windows differ because one was extended."""
+    ms = cfg.v2.mesh_study
+    sa = load_series(paths, _key(cfg, paths, x, a))
+    sb = load_series(paths, _key(cfg, paths, x, b))
+    assert sa is not None and sb is not None
+    n = min(int(sa["n_cycles"]), int(sb["n_cycles"]))
+    ends = sorted({ms.n_cycles, n})
+    out = []
+    for end in ends:
+        w = slice(end - ms.window, end)
+        row: dict[str, Any] = {"window": [end - ms.window + 1, end]}
+        for y in Y_COLS:
+            va_, vb_ = sa[SERIES_OF[y]][w], sb[SERIES_OF[y]][w]
+            keep = np.isfinite(va_) & np.isfinite(vb_)
+            d = rel_diff(batch_means(va_[keep], ms.batch), batch_means(vb_[keep], ms.batch))
+            row[y] = {"rel": d.rel, "se": d.se, "z": d.z, "resolved": d.z > cfg.v2.z_resolved}
+        row["drift"] = {
+            a: window_rel_change(sa["Nu_avg"][w]),
+            b: window_rel_change(sb["Nu_avg"][w]),
+        }
+        out.append(row)
+    return out
 
 
 # ----------------------------------------------------------- 1b. mesh bias

@@ -166,3 +166,57 @@ ceiling of E1; the regime statistics against spacing (Spearman correlation of
 the profile asymmetry with H/d, cycle-to-cycle scatter below and above
 H/d = 6); and the location (slot, jet axis, near target wall) and dominant
 frequency of the energy of each flow-POD mode.
+
+## 10. Second pass (v2)
+
+The v2 pass answers the two v1 failures that matter most for a reader: the
+mesh comparison at the mid point and the heat balance of the gap. It reuses
+every v1 run; a v1 run is continued from its last saved cycle, and its v1
+result is kept unchanged. All settings are in the `v2` block of
+`configs/default.yaml`, fixed before any v2 run (docs/DECISIONS.md, "v2 plan").
+Every v1 gate is re-reported with its v1 target; new checks are labelled new.
+
+**Mesh error against cycle-to-cycle noise.** At the mid point
+(316.2, 17.5, 7), the periodic point (316.2, 17.5, 2) and a large-spacing
+aperiodic point (311.9, 18.6, 11.4), runs on the coarse, medium and fine
+meshes (12, 18 and 27 cells across the slot) are taken to 60 cycles and
+averaged over the last 45. A window is accepted if the least-squares change of
+Nu_avg across it is below 3% of its mean, else the run is extended by 15
+cycles (at most twice). The standard error of a window mean is estimated by
+batch means: 9 batches of 5 cycles, se = sd(batch means) / 3. Two meshes are
+compared by the relative difference of their window means and its standard
+error; a difference is resolved if it exceeds 2 standard errors. Where the
+three levels change monotonically, Richardson extrapolation gives the observed
+order p = ln(e_cm / e_mf) / ln(1.5) and the mesh-converged value.
+
+**Mesh bias over the box.** The medium mesh is run with the v1 protocol at
+the E4 check points and at the first 8 points of the training design, and
+paired with the coarse v1 runs. The log ratio medium / coarse is tested against
+zero (t-test) and against a linear trend in (log10 Re, L0/d, H/d) (F-test),
+each at the 5% level. If either is significant, the fitted correction is
+applied to every training and holdout target and the GPs, fronts, spacing
+optimum and power law are recomputed.
+
+**Thermal equilibrium.** The E0 corner and centre runs and the E4 check runs
+are continued until, over the last 15 cycles, the strip heat input and the
+heat leaving the open boundaries agree within 3%, or the change of stored heat
+is below 1% of the input, with a cap of 150 cycles. The equilibrated outputs
+are 15-cycle means (batch means, 5 batches of 3 cycles), and the drift is
+their ratio to the v1 value. A new check requires the budget including stored
+heat, in - out - stored, to close within 3% of the input. If Nu_avg drifts by
+more than 3% at any of these runs, the drift is modelled as
+ln(y_eq / y_v1) = b (in - out) / in, with the v1 imbalance of each run, and the
+corrected targets are used to evaluate E1 and E4 once more.
+
+**Heteroscedastic GPs.** Each run's relative standard error is estimated by
+batch means over its v1 window (5 batches of 3 cycles for the 15-cycle
+windows; single cycles for the 5-cycle periodic windows), floored at 0.1%. A
+GP on ln(se^2) smooths these estimates; its mean gives each training point a
+fixed noise variance in the log-output GP, which keeps a fitted white-noise
+term for the remaining misfit. A prediction for a new run adds the smoothed
+noise at the new input.
+
+**Spacing optimum.** For each grid line of fixed Re and L0/d <= 18 of the E4
+grid, the H/d that maximises the GP mean of Nu_avg; reported as the median and
+quartiles over the lines (a definition added in v2; v1 stated the optimum in
+words).
