@@ -445,6 +445,7 @@ def _env() -> jinja2.Environment:
     env.filters["f3"] = fmt(".3f")
     env.filters["g"] = fmt("g")
     env.filters["g3"] = fmt(".3g")
+    env.filters["g4"] = fmt(".4g")
     env.filters["pct"] = lambda v: _pct(v, 0)
     env.filters["pct1"] = lambda v: _pct(v, 1)
     env.filters["pct2"] = lambda v: _pct(v, 2)
@@ -610,8 +611,12 @@ def v2_block(cfg: Config, paths: Paths) -> dict[str, Any] | None:
         )
     return {
         "gates": rows,
+        "new_checks": _v2_new_checks(cfg, v2),
+        "settings": _v2_settings(cfg),
+        "cfd": _v2_cfd(paths),
         "mesh": v2["mesh"],
-        "bias": {k: v for k, v in v2["bias"].items() if k != "rows"},
+        "bias": {k: v for k, v in v2["bias"].items() if k != "rows"}
+        | {"re_exponent_shift": _re_shift(v2["bias"]["tests"])},
         "bias_rows": v2["bias"]["rows"],
         "equilibrium": {k: v for k, v in eq.items() if k != "rows"},
         "equilibrium_rows": [{k: v for k, v in r.items() if k != "trace"} for r in eq["rows"]],
@@ -673,3 +678,148 @@ def _v2_e1e4(name: str, var: dict[str, Any], t: Any) -> tuple[str, str]:
             c = var["checks"][k]
             return f"{c['n_ok']} of {c['n']}", "pass" if c["n_ok"] == c["n"] else "FAIL"
     return "n/a", "n/a"
+
+
+def _v2_settings(cfg: Config) -> dict[str, Any]:
+    v = cfg.v2
+    return {
+        "budget_h": v.cfd_budget_h,
+        "z_resolved": v.z_resolved,
+        "mesh_window": v.mesh_study.window,
+        "mesh_batch": v.mesh_study.batch,
+        "mesh_n_cycles": v.mesh_study.n_cycles,
+        "mesh_max_cycles": v.mesh_study.n_cycles
+        + v.mesh_study.max_extends * v.mesh_study.extend_cycles,
+        "window_drift_max": v.mesh_study.window_drift_max,
+        "n_sobol": v.bias.n_sobol,
+        "p_value": v.bias.p_value,
+        "eq_window": v.equilibrium.window,
+        "eq_batch": v.equilibrium.batch,
+        "q_balance_rel": v.equilibrium.q_balance_rel,
+        "storage_rel": v.equilibrium.storage_rel,
+        "max_cycles": v.equilibrium.max_cycles,
+        "drift_material": v.equilibrium.drift_material,
+        "closure_rel": v.equilibrium.closure_rel,
+    }
+
+
+def _v2_cfd(paths: Paths) -> dict[str, Any]:
+    """CFD wall time used against the budget, and the jobs that did not finish."""
+    d = paths.processed / "v2"
+    m = read_json(d / "cfd_manifest.json")
+    b = read_json(d / "cfd_budget.json")
+    end = b.get("end", (d / "cfd_manifest.json").stat().st_mtime)
+    used_h = min((end - b["start"]) / 3600.0, b["hours"])
+    by_status: dict[str, int] = {}
+    for r in m.values():
+        by_status[r["status"]] = by_status.get(r["status"], 0) + 1
+    unfinished = [
+        {
+            "section": r["section"],
+            "label": r["label"],
+            "x": r["x"],
+            "mesh": r["mesh"],
+            "status": r["status"],
+            "n_cycles": r.get("n_cycles"),
+        }
+        for r in m.values()
+        if r["status"] != "done" or r.get("budget_stop")
+    ]
+    return {
+        "used_h": used_h,
+        "budget_h": b["hours"],
+        "closed": "end" in b,
+        "job_hours": sum(r.get("wall_s", 0.0) for r in m.values()) / 3600.0,
+        "n_jobs": len(m),
+        "by_status": by_status,
+        "unfinished": unfinished,
+    }
+
+
+def _v2_new_checks(cfg: Config, v2: dict[str, Any]) -> list[dict[str, Any]]:
+    """New v2 checks (they do not replace any v1 gate)."""
+    v = cfg.v2
+    out = []
+    eq = v2["equilibrium"]
+    ok = [r for r in eq["rows"] if r.get("available")]
+    if ok:
+        worst = max(r["closure_end"] for r in ok)
+        out.append(
+            {
+                "name": f"heat budget with stored heat, abs(in - out - stored) / in "
+                f"(worst of {len(ok)} continued runs)",
+                "target": f"< {_pct(v.equilibrium.closure_rel, 0)}",
+                "value": _pct(worst, 2),
+                "status": "pass" if worst < v.equilibrium.closure_rel else "FAIL",
+            }
+        )
+        n_eq = eq["n_equilibrated"]
+        out.append(
+            {
+                "name": f"thermal equilibrium reached within {v.equilibrium.max_cycles} cycles",
+                "target": f"all {len(ok)}",
+                "value": f"{n_eq} of {len(ok)}",
+                "status": "pass" if n_eq == len(ok) else "FAIL",
+            }
+        )
+        out.append(
+            {
+                "name": "Nu_avg drift from the v1 value (largest of the continued runs)",
+                "target": f"material if > {_pct(v.equilibrium.drift_material, 0)}",
+                "value": _pct(eq["max_abs_drift"]["Nu_avg"], 1),
+                "status": "material" if eq["material"] else "not material",
+            }
+        )
+    levels = [lv for p in v2["mesh"]["points"] for lv in p["levels"].values() if lv is not None]
+    if levels:
+        n_ok = sum(bool(lv["drift_ok"]) for lv in levels)
+        out.append(
+            {
+                "name": f"mesh-study windows pass the drift test "
+                f"(< {_pct(v.mesh_study.window_drift_max, 0)} over {v.mesh_study.window} cycles)",
+                "target": f"all {len(levels)}",
+                "value": f"{n_ok} of {len(levels)}",
+                "status": "pass" if n_ok == len(levels) else "FAIL",
+            }
+        )
+    lv = v.mesh_study.levels
+    for p in v2["mesh"]["points"]:
+        pair = p["pairs"].get(f"{lv[0]}_vs_{lv[1]}")
+        if not pair:
+            continue
+        zs = ", ".join(f"{V2_NAMES[y]} {pair[y]['z']:.1f}" for y in V2_NAMES)
+        res = [V2_NAMES[y] for y in V2_NAMES if pair[y]["resolved"]]
+        out.append(
+            {
+                "name": f"{p['label']}: coarse vs medium difference resolved "
+                f"(abs(difference) > {v.z_resolved:g} s.e.)",
+                "target": "reported",
+                "value": f"z: {zs}",
+                "status": ", ".join(res) + " resolved" if res else "none resolved",
+            }
+        )
+    bt = v2["bias"]["tests"]
+    if bt:
+        ps = ", ".join(
+            f"{V2_NAMES[y]} {bt[y]['p_mean']:.3f} / {bt[y]['p_regression']:.3f}" for y in V2_NAMES
+        )
+        sysm = [V2_NAMES[y] for y in V2_NAMES if bt[y]["systematic"]]
+        out.append(
+            {
+                "name": f"coarse-to-medium bias systematic over the box "
+                f"({bt['Nu_avg']['n']} paired runs; p of mean / of linear trend)",
+                "target": f"p < {v.bias.p_value:g}",
+                "value": ps,
+                "status": ", ".join(sysm) + " systematic" if sysm else "not systematic",
+            }
+        )
+    return out
+
+
+def _re_shift(tests: dict[str, Any]) -> dict[str, float] | None:
+    """Change of the power-law Re exponent of Nu_avg implied by the linear trend
+    of ln(medium / coarse) in z1 = log10 Re: slope / ln 10, with its s.e."""
+    t = tests.get("Nu_avg")
+    if not t:
+        return None
+    return {"value": t["coef"][1] / math.log(10.0), "se": t["coef_se"][1] / math.log(10.0)}

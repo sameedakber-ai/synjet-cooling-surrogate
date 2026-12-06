@@ -11,6 +11,113 @@ Methods: `docs/METHODS.md`. Choices and deviations: `docs/DECISIONS.md`.
 | {{ g.id }} | {{ g.name }} | {{ g.target }} | {{ g.value }} | {{ g.status }} |
 {% endfor %}
 
+{% if s.v2 %}
+{% set v = s.v2 %}
+## v2: mesh, equilibrium and input-dependent noise
+
+Plan and deviations: `docs/DECISIONS.md` ("v2 plan", "v2 execution notes").
+CFD wall time used: {{ v.cfd.used_h | f1 }} h of {{ v.settings.budget_h | g }} h ({{ v.cfd.job_hours | f1 }} h summed over jobs run concurrently).
+
+### Mesh study: long windows
+
+Window means with batch-means standard errors ({{ v.settings.mesh_batch }}-cycle batches over a
+{{ v.settings.mesh_window }}-cycle window, after a drift test). Differences are of the coarser mesh
+relative to the finer one.
+
+| Point | Mesh | Cells | Cycles run | Window | Drift test | Nu_avg (s.e.) | Nu_0 (s.e.) | P* (s.e.) |
+|---|---|---|---|---|---|---|---|---|
+{% for p in v.mesh.points %}
+{% for name in v.mesh.levels %}
+{% set lv = p.levels[name] %}
+{% if lv is mapping %}
+| {{ p.label }} | {{ name }} | {{ lv.n_cells }} | {{ lv.n_cycles }} | {{ lv.window[0] }} to {{ lv.window[1] }} | {{ lv.window_rel_change | pct1 }} | {{ lv.Nu_avg.mean | f3 }} ({{ lv.Nu_avg.se_rel | pct1 }}) | {{ lv.Nu_0.mean | f3 }} ({{ lv.Nu_0.se_rel | pct1 }}) | {{ lv.P_star.mean | f3 }} ({{ lv.P_star.se_rel | pct1 }}) |
+{% else %}
+| {{ p.label }} | {{ name }} | | not available | | | | | |
+{% endif %}
+{% endfor %}
+{% endfor %}
+
+| Point | Pair | Window | Nu_avg | Nu_0 | P* |
+|---|---|---|---|---|---|
+{% for p in v.mesh.points %}
+{% for key, pr in p.pairs.items() %}
+| {{ p.label }} | {{ key | replace("_vs_", " vs ") }} | planned | {% for y in ["Nu_avg", "Nu_0", "P_star"] %}{{ pr[y].rel | pct1 }} +- {{ pr[y].se | pct1 }} (z {{ pr[y].z | f1 }}) | {% endfor %}
+
+{% if pr.post_hoc_same_window is defined %}
+{% for w in pr.post_hoc_same_window %}
+| {{ p.label }} | {{ key | replace("_vs_", " vs ") }} | cycles {{ w.window[0] }} to {{ w.window[1] }} (post hoc) | {% for y in ["Nu_avg", "Nu_0", "P_star"] %}{{ w[y].rel | pct1 }} +- {{ w[y].se | pct1 }} (z {{ w[y].z | f1 }}) | {% endfor %}
+
+{% endfor %}
+{% endif %}
+{% endfor %}
+{% endfor %}
+{% for p in v.mesh.points if p.richardson %}
+{% if loop.first %}
+
+Richardson extrapolation (refinement ratio 1.5):
+
+| Point | Output | Monotone | Order | Extrapolated | Coarse error | Fine error |
+|---|---|---|---|---|---|---|
+{% endif %}
+{% for y, r in p.richardson.items() %}
+| {{ p.label }} | {{ y }} | {{ "yes" if r.applicable else "no" }} | {{ r.order | f2 }} | {{ r.extrapolated | f3 }} | {{ r.coarse_rel_error | pct1 }} | {{ r.fine_rel_error | pct1 }} |
+{% endfor %}
+{% endfor %}
+
+### Coarse-to-medium bias at the paired points
+
+Medium relative to coarse, v1 run protocol on both meshes.
+
+| Re | L0/d | H/d | E4 check point | Regime (coarse, medium) | Nu_avg | Nu_0 | P* |
+|---|---|---|---|---|---|---|---|
+{% for r in v.bias_rows if r.available %}
+| {{ r.x[0] | g4 }} | {{ r.x[1] | g4 }} | {{ r.x[2] | g4 }} | {{ "yes" if r.check_point else "no" }} | {{ r.regime_coarse }}, {{ r.regime_medium }} | {{ (r.Nu_avg.medium / r.Nu_avg.coarse - 1) | pct1 }} | {{ (r.Nu_0.medium / r.Nu_0.coarse - 1) | pct1 }} | {{ (r.P_star.medium / r.P_star.coarse - 1) | pct1 }} |
+{% endfor %}
+
+| Output | Mean | p (mean) | p (linear trend) | RMS | Largest |
+|---|---|---|---|---|---|
+{% for y, t in v.bias.tests.items() %}
+| {{ y }} | {{ t.mean_rel | pct1 }} | {{ t.p_mean | f3 }} | {{ t.p_regression | f3 }} | {{ t.rms_rel | pct1 }} | {{ t.max_abs_rel | pct1 }} |
+{% endfor %}
+
+### Thermal equilibrium
+
+Continued runs (production mesh). Imbalance: (in - out) / in over a
+{{ v.settings.eq_window }}-cycle window; closure: (in - out - stored) / in. Drift: value over the last
+{{ v.settings.eq_window }} cycles relative to the v1 value, +- one standard error.
+
+| Re | L0/d | H/d | Status | v1 cycles | End | Imbalance v1 | Imbalance end | Closure | Nu_avg drift | Nu_0 drift | P* drift |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+{% for r in v.equilibrium_rows if r.available %}
+| {{ r.x[0] | g4 }} | {{ r.x[1] | g4 }} | {{ r.x[2] | g4 }} | {{ r.status }} | {{ r.n_v1 }} | {{ r.n_end }} | {{ r.imbalance_v1 | pct1 }} | {{ r.imbalance_end | pct1 }} | {{ r.closure_end | pct2 }} | {{ r.Nu_avg.drift | pct1 }} +- {{ r.Nu_avg.se | pct1 }} | {{ r.Nu_0.drift | pct1 }} +- {{ r.Nu_0.se | pct1 }} | {{ r.P_star.drift | pct1 }} +- {{ r.P_star.se | pct1 }} |
+{% endfor %}
+
+{% if v.equilibrium.model is defined %}
+Equilibration model ln(y_eq / y_v1) = b × imbalance (through the origin):
+
+| Output | b | s.e. | R^2 | Residual s.d. |
+|---|---|---|---|---|
+{% for y, m in v.equilibrium.model.items() %}
+| {{ y }} | {{ m.slope | f3 }} | {{ m.slope_se | f3 }} | {{ m.r2 | f2 }} | {{ m.resid_sd | f3 }} |
+{% endfor %}
+{% endif %}
+
+### Surrogates and fronts: v1, corrected targets, input-dependent noise
+
+| Variant | R^2 Nu_avg | R^2 Nu_0 | R^2 P* | Coverage Nu_avg | Coverage Nu_0 | Coverage P* | Nu(x) error | Front (b) likely points | Median H/d | Median L0/d | Spacing optimum H/d | Re exponent | Checks (a) | Checks (b) |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+{% for name, va in v.variants.items() %}
+| {{ name | replace("_", " ") }} | {{ va.scalars.Nu_avg.r2 | f3 }} | {{ va.scalars.Nu_0.r2 | f3 }} | {{ va.scalars.P_star.r2 | f3 }} | {{ va.scalars.Nu_avg.coverage | pct }} | {{ va.scalars.Nu_0.coverage | pct }} | {{ va.scalars.P_star.coverage | pct }} | {{ va.field_rel_l2_median | pct1 }} | {{ va.fronts.b.n_likely }} | {{ va.fronts.b.likely_H_d_median | f2 }} | {{ va.fronts.b.likely_L0_d_median | f2 }} | {{ va.H_d_optimum.median | f2 }} [{{ va.H_d_optimum.q25 | f2 }}, {{ va.H_d_optimum.q75 | f2 }}] | {{ va.powerlaw.exponents[0] | f3 }} | {{ va.checks.a.n_ok }} of {{ va.checks.a.n }} | {{ va.checks.b.n_ok }} of {{ va.checks.b.n }} |
+{% endfor %}
+
+R^2 noise ceiling from the holdout runs' own sampling error: Nu_avg
+{{ v.variants.v1.scalars.Nu_avg.r2_noise_ceiling | f3 }}, Nu_0 {{ v.variants.v1.scalars.Nu_0.r2_noise_ceiling | f3 }}, P* {{ v.variants.v1.scalars.P_star.r2_noise_ceiling | f3 }}.
+Largest change of the probability of Pareto optimality against v1:
+{% for name, pc in v.prob_change.items() %}
+{{ name | replace("_", " ") }} {{ pc.a.max_abs | f2 }} (front a) and {{ pc.b.max_abs | f2 }} (front b){{ "; " if not loop.last else "." }}
+{% endfor %}
+
+{% endif %}
 ## E0: verification
 
 {% set ch = s.e0.channel %}

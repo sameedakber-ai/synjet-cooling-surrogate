@@ -311,13 +311,20 @@ def salvage(
     return s
 
 
-def record_salvaged(paths: Paths) -> list[str]:
-    """Mark in the manifest the failed jobs whose series were salvaged.
+def finalise(paths: Paths) -> list[str]:
+    """Close the v2 CFD record once the driver has exited.
 
-    Call only while no driver is running (the driver rewrites the manifest).
-    Returns the job ids changed.
+    Records the end of the CFD stage in ``cfd_budget.json`` (the time the
+    driver last wrote the manifest) and marks in the manifest the failed jobs
+    whose series were salvaged. Call only while no driver is running (the
+    driver rewrites the manifest). Returns the job ids changed.
     """
     mp = v2_dir(paths) / "cfd_manifest.json"
+    bp = v2_dir(paths) / "cfd_budget.json"
+    budget = read_json(bp)
+    if "end" not in budget:
+        budget["end"] = mp.stat().st_mtime
+        write_json(bp, budget)
     m = read_json(mp)
     changed = []
     for job_id, rec in m.items():

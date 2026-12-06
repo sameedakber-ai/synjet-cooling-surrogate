@@ -206,7 +206,12 @@ their ratio to the v1 value. A new check requires the budget including stored
 heat, in - out - stored, to close within 3% of the input. If Nu_avg drifts by
 more than 3% at any of these runs, the drift is modelled as
 ln(y_eq / y_v1) = b (in - out) / in, with the v1 imbalance of each run, and the
-corrected targets are used to evaluate E1 and E4 once more.
+corrected targets are used to evaluate E1 and E4 once more. A run that
+balances within a few cycles after its v1 end has its Nu_0 mean taken over the
+cycles of the window for which the strip profile was kept (the v1 protocol
+keeps it for the last cycle only). A run that cannot be continued because its
+saved state was lost is reported with the cycles it completed, as "not
+equilibrated (interrupted)".
 
 **Heteroscedastic GPs.** Each run's relative standard error is estimated by
 batch means over its v1 window (5 batches of 3 cycles for the 15-cycle

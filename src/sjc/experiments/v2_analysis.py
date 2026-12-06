@@ -371,6 +371,14 @@ def equilibrium(cfg: Config, paths: Paths) -> dict[str, Any]:
                 val, se_eq = v1, se_v1
             else:
                 vals = s[SERIES_OF[y]][w]
+                ok_v = np.isfinite(vals)
+                if not ok_v.all():
+                    # Nu_0 of cycles before the last v1 cycle is not kept: a run
+                    # balanced a few cycles after its v1 end uses the later cycles
+                    first = int(np.argmax(ok_v))
+                    if not ok_v[first:].all():
+                        raise ValueError(f"gaps in {y} inside the window of {s['key']}")
+                    vals = vals[first:]
                 bm = batch_means(vals, eq.batch)
                 val, se_eq = bm.mean, bm.se_rel
             drift = val / v1 - 1.0

@@ -455,3 +455,11 @@ Analyses added after seeing v2 results are labelled post hoc.
   skipped when read. The fine-mesh runs, paused at their last saved cycle,
   were unaffected and were continued. The 27 minutes without a driver count
   against the budget.
+- **Nu_0 over a short continuation.** The continuation at (100, 30, 2), whose
+  v1 run was periodic after 15 cycles, balanced at cycle 21, so its 15-cycle
+  window starts before the end of the v1 stage, where only the last cycle's
+  strip profile was kept. Its equilibrated Nu_0 is the mean of the cycles of
+  the window that have a profile (15 to 21); Nu_avg and P* use the whole
+  window. This was found when the first analysis run stopped on the missing
+  values; the rule is the one already used for the interrupted fine-mesh
+  runs, and it changes only this run's Nu_0.

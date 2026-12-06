@@ -6,6 +6,136 @@ and power-law surrogates for cooling and actuation power, POD of the flow and of
 the Nusselt profile, and a Pareto front of cooling against power checked by
 fresh CFD. Every number below is generated from `results/summary.json`.
 
+{% if s.v2 %}
+## v1 → v2
+
+{% set v = s.v2 %}
+{% set st = v.settings %}
+{% set mp = v.mesh.points %}
+{% set eqs = v.equilibrium %}
+{% set bt = v.bias.tests %}
+{% set va = v.variants %}
+The first version (git tag `v1`) failed two verification checks that bear on
+every result: the coarse-to-medium mesh comparison at the mid point, and the
+balance between the heat put in by the strip and the heat leaving the domain.
+The second pass (v2) used at most {{ st.budget_h | g }} hours of CFD wall time
+({{ v.cfd.used_h | f1 }} used) to separate mesh error from cycle-to-cycle noise, to
+measure the mesh bias across the box, to continue runs towards thermal
+equilibrium, and to give the GPs an input-dependent noise. The plan was
+committed before any v2 run (`docs/DECISIONS.md`, "v2 plan"); deviations and
+post hoc analyses are listed under "v2 execution notes". v1 results are kept in
+`results/v1/`.
+
+**v1 gates, unchanged, with their v2 values.** Mesh rows use the 45-cycle
+windows of v2 (difference of the coarse mesh relative to the medium mesh, plus
+or minus one standard error). For E1 and E4 the v2 column uses training and
+holdout targets corrected for thermal equilibration; the v1 column remains the
+result for the uncorrected targets.
+
+| Exp. | Check | Target | v1 | v2 | v2 basis |
+|---|---|---|---|---|---|
+{% for g in v.gates %}
+| {{ g.id }} | {{ g.name }} | {{ g.target }} | {{ g.v1 }} ({{ g.v1_status }}) | {{ g.v2 }} ({{ g.v2_status }}) | {{ g.basis }} |
+{% endfor %}
+
+**New checks (v2; none replaces a v1 gate).**
+
+| Check | Target | Value | Status |
+|---|---|---|---|
+{% for c in v.new_checks %}
+| {{ c.name }} | {{ c.target }} | {{ c.value }} | {{ c.status }} |
+{% endfor %}
+
+**What v2 established.**
+
+{% set mid = mp[0].pairs.coarse_vs_medium %}
+{% set per = mp[1].pairs.coarse_vs_medium %}
+{% set big = mp[2].pairs.coarse_vs_medium %}
+{% set sw = big.post_hoc_same_window %}
+- **Mesh, mid point.** Over 45-cycle windows the coarse mesh differs from the
+  medium mesh by {{ mid.Nu_avg.rel | pct1 }} +- {{ mid.Nu_avg.se | pct1 }} (Nu_avg),
+  {{ mid.Nu_0.rel | pct1 }} +- {{ mid.Nu_0.se | pct1 }} (Nu_0) and {{ mid.P_star.rel | pct1 }} +- {{ mid.P_star.se | pct1 }} (P*);
+  none exceeds {{ st.z_resolved | g }} standard errors, so the v1 failure at this point is
+  within the cycle-to-cycle sampling noise of the aperiodic flow. The point
+  values still miss the unchanged gate for Nu_avg and P*.
+- **Mesh, periodic point.** Without sampling noise, Nu_avg ({{ per.Nu_avg.rel | pct1 }}) and
+  P* ({{ per.P_star.rel | pct1 }}) are within their targets and Nu_0 ({{ per.Nu_0.rel | pct1 }}) is not:
+  the coarse mesh has a real discretisation error at the stagnation point.
+- **Mesh, large spacing.** P* differs by {{ big.P_star.rel | pct1 }} +- {{ big.P_star.se | pct1 }} and Nu_0 by
+  {{ big.Nu_0.rel | pct1 }} +- {{ big.Nu_0.se | pct1 }}, both resolved. The medium-mesh run kept drifting
+  (its window changes by {{ mp[2].levels.medium.window_rel_change | pct1 }}), so the planned comparison
+  uses different windows; over identical windows (post hoc) Nu_avg differs by
+  {{ sw[0].Nu_avg.rel | pct1 }} +- {{ sw[0].Nu_avg.se | pct1 }} (cycles {{ sw[0].window[0] }} to {{ sw[0].window[1] }}) and {{ sw[1].Nu_avg.rel | pct1 }} +- {{ sw[1].Nu_avg.se | pct1 }}
+  (cycles {{ sw[1].window[0] }} to {{ sw[1].window[1] }}), and P* by {{ sw[0].P_star.rel | pct1 }} and {{ sw[1].P_star.rel | pct1 }}.
+{% set rich = mp | selectattr("richardson") | list %}
+{% if rich %}
+- **Fine mesh.** Richardson extrapolation (where the change is monotone):
+{% for p in rich %}
+  {{ p.label }}: {% for y, nm in [("Nu_avg", "Nu_avg"), ("Nu_0", "Nu_0"), ("P_star", "P*")] %}{% set r = p.richardson[y] %}{{ nm }} {% if r.applicable %}order {{ r.order | f1 }}, coarse error {{ r.coarse_rel_error | pct1 }}{% else %}not monotone{% endif %}{{ "; " if not loop.last else "." }}{% endfor %}
+
+{% endfor %}
+{% else %}
+- **Fine mesh.** The fine-mesh runs did not finish within the budget, so there
+  is no Richardson extrapolation (see "Unanswered" below).
+{% endif %}
+- **Mesh bias over the box.** At {{ bt.Nu_avg.n }} points (the E4 check points,
+  {{ st.n_sobol }} training-design points and the large-spacing point) the medium mesh
+  relative to the coarse mesh differs on average by {{ bt.Nu_avg.mean_rel | pct1 }} (Nu_avg, p = {{ bt.Nu_avg.p_mean | f3 }}),
+  {{ bt.Nu_0.mean_rel | pct1 }} (Nu_0, p = {{ bt.Nu_0.p_mean | f3 }}) and {{ bt.P_star.mean_rel | pct1 }} (P*, p = {{ bt.P_star.p_mean | f3 }}), with
+  point-to-point scatter (RMS) of {{ bt.Nu_avg.rms_rel | pct1 }}, {{ bt.Nu_0.rms_rel | pct1 }} and {{ bt.P_star.rms_rel | pct1 }}. Neither
+  the mean nor a linear trend in (log10 Re, L0/d, H/d) is significant at
+  p < {{ st.p_value | g }} (the Nu_0 mean comes closest), so no bias model was fitted. The Re trend of the Nu_avg ratio
+  would change the power-law Re exponent by {{ v.bias.re_exponent_shift.value | f3 }} +- {{ v.bias.re_exponent_shift.se | f3 }}.
+  The mesh error is mainly scatter of a few per cent, of the size of the
+  sampling noise, not a shift of the response surface.
+{% set ev = va.equilibrium_corrected if va.equilibrium_corrected is defined else none %}
+{% set rows = v.equilibrium_rows %}
+- **Thermal equilibrium.** {{ eqs.n_available }} runs (the E0 corners and centre and the E4
+  check points) were continued for up to {{ st.max_cycles }} cycles: {{ eqs.n_equilibrated }} reached the
+  criterion, {{ rows | selectattr("status", "equalto", "not equilibrated (cap)") | list | length }} reached the cap and {{ rows | selectattr("status", "equalto", "not equilibrated (interrupted)") | list | length }} were interrupted by a host restart. With
+  the stored heat counted, the budget closes to within {{ (rows | map(attribute="closure_end") | max) | pct2 }} in every run,
+  so the v1 imbalance is heat being stored in the gap, not a numerical loss.
+{% set up = rows | sort(attribute="Nu_avg.drift") | last %}
+  Nu_avg drifts from the v1 value by between {{ (rows | map(attribute="Nu_avg.drift") | min) | pct1 }} and
+  {{ up.Nu_avg.drift | pct1 }} (the largest increase has a standard error of {{ up.Nu_avg.se | pct1 }}), P* by
+  at most {{ eqs.max_abs_drift.P_star | pct1 }}. The largest drifts are at
+  the corners with the shortest stroke, L0/d = 5, where the gap fills with warm
+  fluid slowly; most runs at long stroke were near balance within the v1
+  window. The drift is
+  material (above {{ st.drift_material | pct }}).
+{% if ev %}
+{% set m = eqs.model.Nu_avg %}
+- **Corrected targets.** The pre-registered model ln(y_eq / y_v1) = b × imbalance
+  gives b = {{ m.slope | f2 }} +- {{ m.slope_se | f2 }} for Nu_avg but explains only {{ m.r2 | pct }} of the
+  variance of the drift, so the correction is coarse. With the corrected
+  targets the likely part of front (b) has median H/d {{ ev.fronts.b.likely_H_d_median | f2 }} and L0/d
+  {{ ev.fronts.b.likely_L0_d_median | f2 }} (v1: {{ va.v1.fronts.b.likely_H_d_median | f2 }} and {{ va.v1.fronts.b.likely_L0_d_median | f2 }}), the spacing optimum has median
+  H/d {{ ev.H_d_optimum.median | f2 }} (v1: {{ va.v1.H_d_optimum.median | f2 }}) and the Re exponent is
+  {{ ev.powerlaw.exponents[0] | f3 }} [{{ ev.powerlaw.re_ci[0] | f3 }}, {{ ev.powerlaw.re_ci[1] | f3 }}] (v1: {{ va.v1.powerlaw.exponents[0] | f3 }}). These design conclusions
+  change little. The holdout coverage of Nu_avg falls to {{ ev.scalars.Nu_avg.coverage | pct }} and the
+  profile error rises to {{ ev.field_rel_l2_median | pct1 }}, because the correction adds scatter
+  that the inputs do not explain.
+{% endif %}
+{% set h = va.hetero %}
+- **Input-dependent noise.** GPs with a per-run noise from a second GP on
+  the batch-means variance give holdout R^2 of {{ h.scalars.Nu_avg.r2 | f3 }}, {{ h.scalars.Nu_0.r2 | f3 }} and {{ h.scalars.P_star.r2 | f3 }}
+  (v1: {{ va.v1.scalars.Nu_avg.r2 | f3 }}, {{ va.v1.scalars.Nu_0.r2 | f3 }}, {{ va.v1.scalars.P_star.r2 | f3 }}) with unchanged coverage. The holdout runs'
+  own sampling error caps R^2 at {{ h.scalars.Nu_0.r2_noise_ceiling | f3 }} for Nu_0 and {{ h.scalars.P_star.r2_noise_ceiling | f3 }} for P*,
+  so their shortfall is model error, not irreducible scatter. The likely part
+  of front (b) changes from {{ va.v1.fronts.b.n_likely }} to {{ h.fronts.b.n_likely }} grid points, with medians H/d
+  {{ h.fronts.b.likely_H_d_median | f2 }} and L0/d {{ h.fronts.b.likely_L0_d_median | f2 }}; the probability of optimality changes by at most
+  {{ v.prob_change.hetero.b.max_abs | f2 }} at any grid point.
+- **Unanswered.**
+{% for u in v.cfd.unfinished %}
+  - {{ u.section }} run at ({{ u.x | map("g4") | join(", ") }}) on the {{ u.mesh }} mesh: {% if u.status == "done" %}stopped by the budget{% else %}{{ u.status }}{% endif %} at {{ u.n_cycles }} cycles.
+{% endfor %}
+{% if not v.cfd.unfinished %}
+  - none of the planned runs.
+{% endif %}
+  - The campaign runs themselves were not continued to equilibrium; their
+  targets are corrected only through the model above.
+
+{% endif %}
 ## Motivation
 
 A synthetic jet is formed from the surrounding fluid by an oscillating
@@ -199,6 +329,20 @@ wall times ({{ s.setup.n_workers }} concurrent serial runs on a 2-core, 4-thread
   of a few per cent, which limits the attainable holdout accuracy, mostly for
   P* and Nu_0. The specified periodic criterion was replaced for such runs by a
   trend test with the same tolerance (docs/DECISIONS.md).
+{% if s.v2 %}
+{% set v = s.v2 %}
+- **Thermal equilibrium of the confined gap.** Heat leaves the domain only
+  through the lateral boundaries {{ s.setup.half_width_d | g }}d away, and the jet re-ingests warmed
+  fluid near the slot during suction, so the gap warms over many cycles. The
+  campaign targets are the values reached within at most thirty cycles. Of the
+  {{ v.equilibrium.n_available }} runs continued in v2, {{ v.equilibrium.n_equilibrated }} reached a balanced heat budget within
+  {{ v.settings.max_cycles }} cycles; the strip-average Nusselt number moved by up to
+  {{ v.equilibrium.max_abs_drift.Nu_avg | pct }} (mostly down, and most at the shortest stroke), and the
+  worst remaining imbalance is {{ v.equilibrium_rows | map(attribute="imbalance_end") | max | pct }} at the cap. A
+  coarse correction of the targets leaves the front location, the spacing
+  optimum and the Re exponent unchanged, but absolute Nusselt numbers of slowly
+  equilibrating designs are uncertain by tens of per cent.
+{% else %}
 - **Thermal equilibrium of the confined gap.** Heat leaves the domain only
   through the lateral boundaries {{ s.setup.half_width_d | g }}d away, and the jet re-ingests warmed
   fluid near the slot during suction. Within the simulated cycles the strip heat
@@ -207,6 +351,7 @@ wall times ({{ s.setup.n_workers }} concurrent serial runs on a 2-core, 4-thread
   reported Nusselt numbers are therefore those reached within at most thirty
   cycles, not those of a fully equilibrated gap; the long-time values are
   likely somewhat lower where re-ingestion matters.
+{% endif %}
 - **Prescribed slot velocity.** A uniform sinusoidal velocity is imposed at the
   bottom of a slot channel {{ s.setup.slot_length_d | g }}d long; the cavity, diaphragm and their
   dynamics are not modelled.
@@ -215,9 +360,23 @@ wall times ({{ s.setup.n_workers }} concurrent serial runs on a 2-core, 4-thread
   temperature).
 - **P_hyd is a hydrodynamic proxy:** the net rate of work done on the fluid at
   the slot-channel inlet, not electrical power, and blind to actuator losses.
+{% if s.v2 %}
+{% set mp = s.v2.mesh.points %}
+- **Mesh.** The production mesh is the coarse level. Against the medium mesh,
+  the Nu_avg differences at the aperiodic points are within the
+  cycle-to-cycle noise, and over {{ s.v2.bias.tests.Nu_avg.n }} paired points there is no systematic
+  bias (scatter of {{ s.v2.bias.tests.Nu_avg.rms_rel | pct1 }} in Nu_avg and {{ s.v2.bias.tests.P_star.rms_rel | pct1 }} in P*). Resolved errors
+  remain in Nu_0 at the periodic point ({{ mp[1].pairs.coarse_vs_medium.Nu_0.rel | pct1 }}) and in Nu_0 and P* at large
+  spacing ({{ mp[2].pairs.coarse_vs_medium.Nu_0.rel | pct1 }} and {{ mp[2].pairs.coarse_vs_medium.P_star.rel | pct1 }}). Nu_0 is the least mesh-converged output.
+{% if not (mp | selectattr("richardson") | list) %}
+  The fine-mesh level did not finish, so there is no extrapolated
+  mesh-independent value.
+{% endif %}
+{% else %}
 - **Mesh checked at two points, one of them noise-free,** and with two levels only: Nu_avg and P* passed
   at the periodic check point, Nu_0 did not (coarse against medium mesh); the
   production mesh is the coarse level by a budget decision.
+{% endif %}
 - **A three-parameter box** at fixed slot geometry, Prandtl number, strip width
   and domain width.
 

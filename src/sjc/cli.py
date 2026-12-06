@@ -146,12 +146,12 @@ def v2_salvage_cmd(
     print(f"{s['key']}: {s['n_cycles']} cycles stored")
 
 
-@app.command("v2-record-salvaged")
-def v2_record_salvaged_cmd() -> None:
-    """Mark salvaged jobs in the manifest (only while no v2 driver runs)."""
+@app.command("v2-finalise")
+def v2_finalise_cmd() -> None:
+    """Record the end of the v2 CFD and mark salvaged jobs (only while no driver runs)."""
     from sjc.experiments import v2_cfd
 
-    print(v2_cfd.record_salvaged(Paths(REPO, "openfoam")))
+    print(v2_cfd.finalise(Paths(REPO, "openfoam")))
 
 
 @app.command("v2-analyse")
