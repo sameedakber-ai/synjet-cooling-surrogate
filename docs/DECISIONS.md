@@ -287,3 +287,105 @@ from it, is listed here with the reason. Entries are in the order they were made
   CFD run times (E0, campaign, additions and checks) is 31.2 hours on 3
   concurrent workers, and runs were also paused while the machine slept
   overnight.
+
+## v2 plan (fixed before any v2 run)
+
+v1 is tagged `v1`; its summary is kept as `results/v1/summary.json`. Two v1
+failures motivate a second pass: the mesh comparison at the mid point
+(coarse against medium: Nu_avg 4.97%, Nu_0 6.42%, P* 5.78%, with the coarse
+level used for production), and the strip heat input against the heat leaving
+the open boundaries (worst run 100%, median 14%). Every v1 gate and target is
+kept unchanged and is reported again; v2 adds new checks, each labelled as
+new, and never replaces a v1 gate. All v2 settings are in the `v2` block of
+`configs/default.yaml`. Cached v1 runs are reused: a v1 run is extended by
+restarting from its last state (its raw run directory is kept on disk), and
+the v1 parsed result is not changed.
+
+**Budget and order.** At most 24 hours of wall time for all v2 CFD, on 3
+concurrent serial runs, in this order: (1) the three-mesh study at three
+points, (2) the medium-mesh reruns for the box-wide bias, (3) the equilibrium
+continuations. If the budget runs out, the remaining runs are not started and
+the questions they would answer are reported as unanswered. Section 3
+(heteroscedastic GPs) needs no CFD.
+
+**1. Mesh error against cycle-to-cycle noise.**
+- Points: the v1 mid point (316.2, 17.5, 7), the v1 periodic check point
+  (316.2, 17.5, 2), and campaign training run 7 (311.9, 18.64, 11.41), an
+  aperiodic run at large spacing with Re and L0/d close to the mid point.
+- Meshes: coarse, medium and fine (12, 18 and 27 cells across the slot,
+  ratio 1.5), Co 0.5. Existing v1 runs (coarse and medium at the first two
+  points, coarse at the third) are extended; the others are run with the v1
+  protocol and then extended.
+- Window: each run is taken to 60 cycles and averaged over the last 45. The
+  window is accepted if the least-squares change across it, relative to its
+  mean, is below 3% (the smallest mesh target); otherwise the run is extended
+  by 15 cycles, at most twice, and the window stays the last 45 cycles.
+- Standard error of each window mean by batch means: 9 batches of 5 cycles,
+  se = sd(batch means) / sqrt(9). The standard error of a relative difference
+  between two independent runs combines both.
+- Reported for coarse against medium and medium against fine: the relative
+  difference, its standard error, and whether it is resolved (more than 2
+  standard errors). Where the three levels change monotonically
+  (coarse - medium and medium - fine of the same sign), Richardson
+  extrapolation gives the observed order p = ln(e_cm / e_mf) / ln(1.5) and the
+  extrapolated value; otherwise it is not applied.
+- The v1 gate (point estimates against the 3%, 5% and 3% targets) is
+  re-evaluated unchanged on the long windows and reported next to the v1 value.
+  New check: whether each coarse-against-medium difference that exceeds its
+  target is resolved.
+- Box-wide bias: the medium mesh, with the v1 protocol (up to 30 cycles,
+  15-cycle window), at the E4 check points (8 checks, 7 distinct points: one
+  point lies on both fronts) and at the first 8 points of the training Sobol
+  design (seed 11; all 8 are usable v1 runs, and point 7 is the large-spacing
+  mesh-study point, whose medium run is shared). For each output the log ratio
+  medium / coarse is paired by point. The bias is called systematic if its
+  mean differs from zero (t-test, p < 0.05) or if a linear regression of the
+  log ratio on (log10 Re, L0/d, H/d) is significant (F-test, p < 0.05). If
+  systematic, the correction is the regression if significant, else the
+  mean; it is applied to every training and holdout target, the GPs are
+  refitted, and the fronts, the spacing optimum and the power law are
+  recomputed and compared with v1.
+- Conclusions examined for mesh robustness: the likely part of front (b)
+  (P(Pareto) >= 0.5) with median H/d 5.8 and L0/d 11.2; the spacing optimum,
+  defined here (new, as v1 stated it only in words) as the median over the
+  (Re, L0/d <= 18) grid lines of the H/d that maximises the GP mean of
+  Nu_avg; and the power-law Re exponent 0.538.
+
+**2. Thermal equilibrium of the gap.**
+- Runs: the 9 E0 corner and centre runs and the E4 check points (15 distinct
+  runs; the check point (100, 30, 2) is also an E0 corner).
+- Each run is continued from its last state, one cycle at a time, until over
+  the last 15 cycles |in - out| / in < 3% or |stored| / in < 1% (in: strip heat
+  input, out: heat leaving through the slot inlet and lateral boundaries,
+  stored: change of the heat content of the domain), with a cap of 150 cycles
+  in total. A run that already meets the criterion over its last 15 v1 cycles
+  is not continued and its drift is zero by definition.
+- Equilibrated values: Nu_avg, Nu_0 and P* averaged over the last 15 cycles,
+  standard error by batch means (5 batches of 3 cycles). Drift: equilibrated
+  over v1 value minus 1, reported against Re and H/d with its standard error.
+- New check (not replacing the v1 energy gate): the budget including stored
+  heat, |in - out - stored| / in < 3% over the window.
+- If |drift of Nu_avg| > 3% at any of these runs, an equilibration model is
+  fitted on them: ln(y_eq / y_v1) = b * imbalance, through the origin, where
+  imbalance = (in - out) / in over the v1 averaging window (available for
+  every v1 run), one slope per output. It corrects every training and holdout
+  target; E1 and E4 are evaluated once more with the corrected targets, and
+  both versions are reported. Runs that reach the cap are included and
+  flagged.
+
+**3. Aperiodicity in the surrogates (no CFD).**
+- Each run's relative standard error of the window mean by batch means
+  (15-cycle windows: 5 batches of 3 cycles; 5-cycle periodic windows: the
+  cycle values), floored at 0.1%. A second GP models ln(se^2) over the inputs;
+  its mean gives each training point a fixed noise variance (in log-output
+  units), added to the diagonal of the main GP, which keeps a white-noise term
+  for residual misfit. Predictions for new runs add the second GP's noise at
+  the new input.
+- Reported against the homoscedastic v1 GPs: holdout R^2, 90% coverage, the
+  fitted white noise, and the P(Pareto) maps of both fronts (number of likely
+  points, their median H/d and L0/d, largest change of probability).
+- R^2 of Nu_0 and P* against the noise ceiling, for both GPs.
+
+**Bookkeeping.** v1 results stay in `results/`; v2 results go to `results/v2/`
+and to new tables in `data/processed/v2/`. The README gets a v1 to v2 table.
+Analyses added after seeing v2 results are labelled post hoc.

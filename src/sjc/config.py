@@ -245,6 +245,58 @@ class TargetsConfig:
 
 
 @dataclass(frozen=True)
+class MeshStudyV2Config:
+    points: list[list[float]]
+    labels: list[str]
+    levels: list[str]
+    refinement_ratio: float
+    n_cycles: int
+    window: int
+    batch: int
+    window_drift_max: float
+    extend_cycles: int
+    max_extends: int
+
+
+@dataclass(frozen=True)
+class BiasV2Config:
+    level: str
+    n_sobol: int
+    p_value: float
+
+
+@dataclass(frozen=True)
+class EquilibriumV2Config:
+    window: int
+    q_balance_rel: float
+    storage_rel: float
+    max_cycles: int
+    batch: int
+    drift_material: float
+    closure_rel: float
+
+
+@dataclass(frozen=True)
+class HeteroV2Config:
+    batch: int
+    se_floor_rel: float
+
+
+@dataclass(frozen=True)
+class V2Config:
+    """Second pass (docs/DECISIONS.md, "v2 plan"); fixed before any v2 run."""
+
+    cfd_budget_h: float
+    n_workers: int
+    run_timeout_s: float
+    z_resolved: float
+    mesh_study: MeshStudyV2Config
+    bias: BiasV2Config
+    equilibrium: EquilibriumV2Config
+    hetero: HeteroV2Config
+
+
+@dataclass(frozen=True)
 class Config:
     seed: int
     fluid: FluidConfig
@@ -268,6 +320,7 @@ class Config:
     sensitivity: SensitivityConfig
     plotting: PlottingConfig
     targets: TargetsConfig
+    v2: V2Config
     source: str = field(default="", compare=False)
 
     @property
@@ -386,6 +439,14 @@ def validate(cfg: Config) -> None:
     lo, hi = cfg.targets.coverage_range
     if not 0 < lo < hi <= 1:
         errors.append("targets.coverage_range must be 0 < low < high <= 1")
+    ms = cfg.v2.mesh_study
+    for name in [*ms.levels, cfg.v2.bias.level]:
+        if name not in cfg.mesh.levels:
+            errors.append(f"v2: unknown mesh level {name}")
+    if len(ms.labels) != len(ms.points):
+        errors.append("v2.mesh_study.labels must match points")
+    if not ms.batch <= ms.window <= ms.n_cycles:
+        errors.append("v2.mesh_study: need batch <= window <= n_cycles")
     if errors:
         raise ValueError("invalid configuration:\n  " + "\n  ".join(errors))
 

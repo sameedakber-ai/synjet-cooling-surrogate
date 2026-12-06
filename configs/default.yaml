@@ -164,3 +164,41 @@ targets:                     # frozen before the campaign; see docs/DECISIONS.md
   coverage_range: [0.75, 1.0]
   pareto_check_interval: 0.95
   pareto_check_rel: 0.05
+
+# ---------------------------------------------------------------- v2
+# Second pass, fixed before any v2 run (docs/DECISIONS.md, "v2 plan"). The v1
+# settings and targets above are unchanged; v2 adds new, separately labelled checks.
+v2:
+  cfd_budget_h: 24.0         # wall time for all v2 CFD, in priority order
+  n_workers: 3               # concurrent serial runs
+  run_timeout_s: 172800.0    # guard per run segment chain (fine-mesh runs take hours)
+  z_resolved: 2.0            # a difference is resolved if it exceeds this many standard errors
+  mesh_study:
+    points:                  # (Re, L0/d, H/d); the third is campaign training run 7
+      - [316.2, 17.5, 7.0]
+      - [316.2, 17.5, 2.0]
+      - [311.868650676, 18.6428207625, 11.4140160456]
+    labels: [mid point (aperiodic), periodic point, large H/d (aperiodic)]
+    levels: [coarse, medium, fine]
+    refinement_ratio: 1.5    # n_slot ratio between successive levels
+    n_cycles: 60             # total cycles per run before the drift test
+    window: 45               # last cycles averaged
+    batch: 5                 # cycles per batch for the batch-means standard error
+    window_drift_max: 0.03   # largest relative least-squares change across the window
+    extend_cycles: 15        # added if the window fails the drift test
+    max_extends: 2
+  bias:
+    level: medium            # rerun level for the box-wide bias
+    n_sobol: 8               # first usable points of the training Sobol design (seed 11)
+    p_value: 0.05            # significance level for a systematic bias
+  equilibrium:
+    window: 15               # cycles over which the heat budget and the outputs are averaged
+    q_balance_rel: 0.03      # stop when |in - out| / in over the window is below this
+    storage_rel: 0.01        # or when |stored heat| / in over the window is below this
+    max_cycles: 150          # cap on the total cycle count
+    batch: 3                 # cycles per batch for the batch-means standard error
+    drift_material: 0.03     # Nu_avg drift above this at any run triggers the correction
+    closure_rel: 0.03        # new check: |in - out - stored| / in over the window
+  hetero:
+    batch: 3                 # cycles per batch for 15-cycle windows (5 batches)
+    se_floor_rel: 1.0e-3     # floor on a run's relative standard error (periodic runs)
