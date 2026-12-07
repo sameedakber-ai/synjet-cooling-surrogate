@@ -22,7 +22,9 @@ CFD wall time used: {{ v.cfd.used_h | f1 }} h of {{ v.settings.budget_h | g }} h
 
 Window means with batch-means standard errors ({{ v.settings.mesh_batch }}-cycle batches over a
 {{ v.settings.mesh_window }}-cycle window, after a drift test). Differences are of the coarser mesh
-relative to the finer one.
+relative to the finer one. The coarse against fine comparison was added after
+the fine-mesh results were seen (post hoc). A run stopped by the budget is
+averaged over its last {{ v.settings.mesh_window }} cycles.
 
 | Point | Mesh | Cells | Cycles run | Window | Drift test | Nu_avg (s.e.) | Nu_0 (s.e.) | P* (s.e.) |
 |---|---|---|---|---|---|---|---|---|
@@ -41,7 +43,7 @@ relative to the finer one.
 |---|---|---|---|---|---|
 {% for p in v.mesh.points %}
 {% for key, pr in p.pairs.items() %}
-| {{ p.label }} | {{ key | replace("_vs_", " vs ") }} | planned | {% for y in ["Nu_avg", "Nu_0", "P_star"] %}{{ pr[y].rel | pct1 }} +- {{ pr[y].se | pct1 }} (z {{ pr[y].z | f1 }}) | {% endfor %}
+| {{ p.label }} | {{ key | replace("_vs_", " vs ") }} | {{ "own windows (post hoc)" if pr.post_hoc else "planned" }} | {% for y in ["Nu_avg", "Nu_0", "P_star"] %}{{ pr[y].rel | pct1 }} +- {{ pr[y].se | pct1 }} (z {{ pr[y].z | f1 }}) | {% endfor %}
 
 {% if pr.post_hoc_same_window is defined %}
 {% for w in pr.post_hoc_same_window %}
@@ -56,12 +58,19 @@ relative to the finer one.
 
 Richardson extrapolation (refinement ratio 1.5):
 
-| Point | Output | Monotone | Order | Extrapolated | Coarse error | Fine error |
+| Point | Output | Change under refinement | Observed order | Extrapolated | Coarse error | Fine error |
 |---|---|---|---|---|---|---|
 {% endif %}
 {% for y, r in p.richardson.items() %}
-| {{ p.label }} | {{ y }} | {{ "yes" if r.applicable else "no" }} | {{ r.order | f2 }} | {{ r.extrapolated | f3 }} | {{ r.coarse_rel_error | pct1 }} | {{ r.fine_rel_error | pct1 }} |
+| {{ p.label }} | {{ y }} | {% if r.applicable %}monotone, shrinking{% elif r.order is number and r.order == r.order %}monotone, growing{% else %}not monotone{% endif %} | {{ r.order | f2 }} | {{ r.extrapolated | f3 }} | {{ r.coarse_rel_error | pct1 }} | {{ r.fine_rel_error | pct1 }} |
 {% endfor %}
+{% if loop.last %}
+
+An observed order far below the formal second order of the scheme means the
+differences are not in the asymptotic range, and the extrapolated value is
+then not reliable; the README quotes it only for an observed order of at
+least {{ v.settings.richardson_min_order | g }} (a presentation rule set after seeing the values, post hoc).
+{% endif %}
 {% endfor %}
 
 ### Coarse-to-medium bias at the paired points

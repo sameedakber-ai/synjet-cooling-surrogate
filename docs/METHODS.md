@@ -187,7 +187,10 @@ batch means: 9 batches of 5 cycles, se = sd(batch means) / 3. Two meshes are
 compared by the relative difference of their window means and its standard
 error; a difference is resolved if it exceeds 2 standard errors. Where the
 three levels change monotonically, Richardson extrapolation gives the observed
-order p = ln(e_cm / e_mf) / ln(1.5) and the mesh-converged value.
+order p = ln(e_cm / e_mf) / ln(1.5) and the mesh-converged value; it is not
+applied where the differences grow under refinement (p <= 0). Post hoc, the
+coarse mesh is also compared directly with the fine mesh, and the README
+quotes an extrapolated value only where p is at least 1.
 
 **Mesh bias over the box.** The medium mesh is run with the v1 protocol at
 the E4 check points and at the first 8 points of the training design, and

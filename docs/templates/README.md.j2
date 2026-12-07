@@ -19,7 +19,7 @@ The first version (git tag `v1`) failed two verification checks that bear on
 every result: the coarse-to-medium mesh comparison at the mid point, and the
 balance between the heat put in by the strip and the heat leaving the domain.
 The second pass (v2) used at most {{ st.budget_h | g }} hours of CFD wall time
-({{ v.cfd.used_h | f1 }} used) to separate mesh error from cycle-to-cycle noise, to
+({{ v.cfd.used_h | f1 }} h used{% if v.cfd.used_h > v.cfd.budget_h %}, as the last solver call finished after the deadline{% endif %}) to separate mesh error from cycle-to-cycle noise, to
 measure the mesh bias across the box, to continue runs towards thermal
 equilibrium, and to give the GPs an input-dependent noise. The plan was
 committed before any v2 run (`docs/DECISIONS.md`, "v2 plan"); deviations and
@@ -68,10 +68,29 @@ result for the uncorrected targets.
   {{ sw[0].Nu_avg.rel | pct1 }} +- {{ sw[0].Nu_avg.se | pct1 }} (cycles {{ sw[0].window[0] }} to {{ sw[0].window[1] }}) and {{ sw[1].Nu_avg.rel | pct1 }} +- {{ sw[1].Nu_avg.se | pct1 }}
   (cycles {{ sw[1].window[0] }} to {{ sw[1].window[1] }}), and P* by {{ sw[0].P_star.rel | pct1 }} and {{ sw[1].P_star.rel | pct1 }}.
 {% set rich = mp | selectattr("richardson") | list %}
-{% if rich %}
-- **Fine mesh.** Richardson extrapolation (where the change is monotone):
+{% set fines = mp | selectattr("pairs.medium_vs_fine", "defined") | list %}
+{% if fines %}
+- **Fine mesh.** Medium relative to fine (about twice the medium cell count):
+{% for p in fines %}{% set mf = p.pairs.medium_vs_fine %}
+  {{ p.label }}: Nu_avg {{ mf.Nu_avg.rel | pct1 }} +- {{ mf.Nu_avg.se | pct1 }}, Nu_0 {{ mf.Nu_0.rel | pct1 }} +- {{ mf.Nu_0.se | pct1 }}, P* {{ mf.P_star.rel | pct1 }} +- {{ mf.P_star.se | pct1 }}{% if p.levels.fine.drift_ok %}.{% else %} (the fine run {% if p.levels.fine.n_cycles < st.mesh_max_cycles %}was stopped by the budget at {{ p.levels.fine.n_cycles }} cycles; its window, cycles {{ p.levels.fine.window[0] }} to {{ p.levels.fine.window[1] }}, {% else %}window {% endif %}fails the drift test).{% endif %}
+
+{% endfor %}
+{% set bmf = mp[2].pairs.medium_vs_fine %}
+  At the mid point all three medium-to-fine differences are larger than the
+  coarse-to-medium ones, and at large spacing those of Nu_avg and Nu_0 are
+  (there the windows differ; over identical windows, post hoc, Nu_avg differs
+  by {% for w in bmf.post_hoc_same_window %}{{ w.Nu_avg.rel | pct1 }} +- {{ w.Nu_avg.se | pct1 }} over cycles {{ w.window[0] }} to {{ w.window[1] }}{{ " and " if not loop.last }}{% endfor %}). Neither the coarse
+  nor the medium mesh is in the asymptotic range at the aperiodic points,
+  and the differences above measure discretisation error only between those
+  two levels. Against
+  the fine mesh the coarse (production) mesh differs by (post hoc):
+{% for p in fines if p.pairs.coarse_vs_fine is defined %}{% set cf = p.pairs.coarse_vs_fine %}
+  {{ p.label }}: Nu_avg {{ cf.Nu_avg.rel | pct1 }}, Nu_0 {{ cf.Nu_0.rel | pct1 }}, P* {{ cf.P_star.rel | pct1 }}{{ ";" if not loop.last else "." }}
+{% endfor %}
+  Richardson extrapolation (refinement ratio {{ st.refinement_ratio | g }}) needs a monotone change that
+  shrinks under refinement:
 {% for p in rich %}
-  {{ p.label }}: {% for y, nm in [("Nu_avg", "Nu_avg"), ("Nu_0", "Nu_0"), ("P_star", "P*")] %}{% set r = p.richardson[y] %}{{ nm }} {% if r.applicable %}order {{ r.order | f1 }}, coarse error {{ r.coarse_rel_error | pct1 }}{% else %}not monotone{% endif %}{{ "; " if not loop.last else "." }}{% endfor %}
+  {{ p.label }}: {% for y, nm in [("Nu_avg", "Nu_avg"), ("Nu_0", "Nu_0"), ("P_star", "P*")] %}{% set r = p.richardson[y] %}{{ nm }} {% if r.applicable and r.order >= st.richardson_min_order %}order {{ r.order | f1 }}, coarse error {{ r.coarse_rel_error | pct1 }}{% elif r.applicable %}observed order {{ r.order | f2 }}, below {{ st.richardson_min_order | g }}, no reliable extrapolation{% elif r.order is number and r.order == r.order %}differences grow{% else %}not monotone{% endif %}{{ "; " if not loop.last else "." }}{% endfor %}
 
 {% endfor %}
 {% else %}
@@ -86,8 +105,12 @@ result for the uncorrected targets.
   the mean nor a linear trend in (log10 Re, L0/d, H/d) is significant at
   p < {{ st.p_value | g }} (the Nu_0 mean comes closest), so no bias model was fitted. The Re trend of the Nu_avg ratio
   would change the power-law Re exponent by {{ v.bias.re_exponent_shift.value | f3 }} +- {{ v.bias.re_exponent_shift.se | f3 }}.
-  The mesh error is mainly scatter of a few per cent, of the size of the
-  sampling noise, not a shift of the response surface.
+  Between these two levels the mesh error is mainly scatter of a few per
+  cent, of the size of the sampling noise, not a shift of the response
+  surface. Because the medium mesh is itself not converged (above), this does
+  not show that the front location, the spacing optimum and the Re exponent
+  are robust against a mesh-independent solution; three fine-mesh points
+  cannot test that.
 {% set ev = va.equilibrium_corrected if va.equilibrium_corrected is defined else none %}
 {% set rows = v.equilibrium_rows %}
 - **Thermal equilibrium.** {{ eqs.n_available }} runs (the E0 corners and centre and the E4
@@ -368,7 +391,13 @@ wall times ({{ s.setup.n_workers }} concurrent serial runs on a 2-core, 4-thread
   bias (scatter of {{ s.v2.bias.tests.Nu_avg.rms_rel | pct1 }} in Nu_avg and {{ s.v2.bias.tests.P_star.rms_rel | pct1 }} in P*). Resolved errors
   remain in Nu_0 at the periodic point ({{ mp[1].pairs.coarse_vs_medium.Nu_0.rel | pct1 }}) and in Nu_0 and P* at large
   spacing ({{ mp[2].pairs.coarse_vs_medium.Nu_0.rel | pct1 }} and {{ mp[2].pairs.coarse_vs_medium.P_star.rel | pct1 }}). Nu_0 is the least mesh-converged output.
-{% if not (mp | selectattr("richardson") | list) %}
+{% if mp[0].pairs.coarse_vs_fine is defined %}
+  A third, fine level shows that at the aperiodic points the differences do
+  not shrink under refinement: the coarse mesh differs from the fine mesh by
+  {{ mp[0].pairs.coarse_vs_fine.Nu_avg.rel | pct1 }} in Nu_avg and {{ mp[0].pairs.coarse_vs_fine.P_star.rel | pct1 }} in P* at the mid point. Absolute values
+  carry a mesh error of this order, and there is no mesh-independent value
+  at the aperiodic points.
+{% else %}
   The fine-mesh level did not finish, so there is no extrapolated
   mesh-independent value.
 {% endif %}

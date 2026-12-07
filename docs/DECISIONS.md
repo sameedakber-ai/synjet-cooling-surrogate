@@ -463,3 +463,23 @@ Analyses added after seeing v2 results are labelled post hoc.
   window. This was found when the first analysis run stopped on the missing
   values; the rule is the one already used for the interrupted fine-mesh
   runs, and it changes only this run's Nu_0.
+- **Host sleep.** The solver call for cycle 76 of the large-spacing fine-mesh
+  run started at 08:12 on 2026-12-07 and was frozen with the host for about
+  1.8 hours (OpenFOAM reports 104 s of processor time against 6504 s of wall
+  time at 10:00). This counts against the budget, which ended at about 10:01;
+  the run stopped by budget after that cycle.
+- **Fine-mesh comparisons (post hoc).** After the fine-mesh results were seen,
+  two things were added. The coarse mesh is also compared directly with the
+  fine mesh, because the medium-to-fine differences at the aperiodic points
+  did not shrink, so the planned adjacent pairs alone understate the error of
+  the production mesh. The README quotes a Richardson extrapolated value only
+  where the observed order is at least
+  `v2.mesh_study.richardson_min_order` (1): at the periodic point Nu_avg
+  changes by almost the same amount at both refinements (observed order
+  0.05), and the extrapolation would give Nu_avg 11.4 against 6.74 to 6.92
+  on the three meshes, which reflects the method breaking down, not a mesh
+  error. All values,
+  including that one, are listed in `docs/RESULTS_SUMMARY.md`.
+- **CFD time used.** The last solver call started before the deadline and
+  finished at 10:07:51 on 2026-12-07, so 24.1 of the 24 budget hours were
+  used; the reported figure is not capped at the budget.
