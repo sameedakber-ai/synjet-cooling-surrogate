@@ -9,9 +9,10 @@
     ],
     "mesh": "medium",
     "key": "846ff54327ac3ba3",
-    "error": "exit code -15 (log: /home/sameedakber/synjet-cooling-surrogate/runs/synjet/846ff54327ac3ba3/log.segment)",
-    "status": "failed",
-    "wall_s": 838.6124360561371,
+    "n_cycles": 90,
+    "budget_stop": false,
+    "status": "done",
+    "wall_s": 19321.39586830139,
     "new_base_run": true
   },
   "mesh:0f73490c9531fd6f": {
@@ -24,9 +25,10 @@
     ],
     "mesh": "medium",
     "key": "0f73490c9531fd6f",
-    "error": "exit code -15 (log: /home/sameedakber/synjet-cooling-surrogate/runs/synjet/0f73490c9531fd6f/log.segment)",
-    "status": "failed",
-    "wall_s": 838.6409723758698,
+    "n_cycles": 60,
+    "budget_stop": false,
+    "status": "done",
+    "wall_s": 3382.8187911510468,
     "new_base_run": false
   },
   "mesh:8603a5d7f3e83376": {
@@ -39,9 +41,558 @@
     ],
     "mesh": "medium",
     "key": "8603a5d7f3e83376",
-    "error": "exit code -15 (log: /home/sameedakber/synjet-cooling-surrogate/runs/synjet/8603a5d7f3e83376/log.segment)",
-    "status": "failed",
-    "wall_s": 838.663815498352,
+    "n_cycles": 60,
+    "budget_stop": false,
+    "status": "done",
+    "wall_s": 1950.1640529632568,
     "new_base_run": false
+  },
+  "mesh:18cddc1ba5582c5e": {
+    "section": "mesh",
+    "label": "coarse mid point (aperiodic)",
+    "x": [
+      316.2,
+      17.5,
+      7.0
+    ],
+    "mesh": "coarse",
+    "key": "18cddc1ba5582c5e",
+    "n_cycles": 60,
+    "budget_stop": false,
+    "status": "done",
+    "wall_s": 1366.4684343338013,
+    "new_base_run": false
+  },
+  "mesh:43c692630a15bbec": {
+    "section": "mesh",
+    "label": "coarse periodic point",
+    "x": [
+      316.2,
+      17.5,
+      2.0
+    ],
+    "mesh": "coarse",
+    "key": "43c692630a15bbec",
+    "n_cycles": 60,
+    "budget_stop": false,
+    "status": "done",
+    "wall_s": 2072.244542837143,
+    "new_base_run": false
+  },
+  "mesh:686863e0925e76d4": {
+    "section": "mesh",
+    "label": "coarse large H/d (aperiodic)",
+    "x": [
+      311.868650676,
+      18.6428207625,
+      11.4140160456
+    ],
+    "mesh": "coarse",
+    "key": "686863e0925e76d4",
+    "n_cycles": 60,
+    "budget_stop": false,
+    "status": "done",
+    "wall_s": 2006.643860578537,
+    "new_base_run": false
+  },
+  "bias:4d4b432d8ca88654": {
+    "section": "bias",
+    "label": "medium rerun",
+    "x": [
+      1000.0,
+      8.75,
+      4.75
+    ],
+    "mesh": "medium",
+    "key": "4d4b432d8ca88654",
+    "n_cycles": 30,
+    "status": "done",
+    "wall_s": 1657.570347070694,
+    "new_base_run": true
+  },
+  "bias:559f23ef465af5fc": {
+    "section": "bias",
+    "label": "medium rerun",
+    "x": [
+      1000.0,
+      16.25,
+      3.75
+    ],
+    "mesh": "medium",
+    "key": "559f23ef465af5fc",
+    "n_cycles": 30,
+    "status": "done",
+    "wall_s": 2962.4491238594055,
+    "new_base_run": true
+  },
+  "bias:8c3098573d856c40": {
+    "section": "bias",
+    "label": "medium rerun",
+    "x": [
+      1000.0,
+      20.0,
+      2.75
+    ],
+    "mesh": "medium",
+    "key": "8c3098573d856c40",
+    "n_cycles": 30,
+    "status": "done",
+    "wall_s": 3048.8921806812286,
+    "new_base_run": true
+  },
+  "bias:79af10d077540bdb": {
+    "section": "bias",
+    "label": "medium rerun",
+    "x": [
+      1000.0,
+      28.75,
+      2.0
+    ],
+    "mesh": "medium",
+    "key": "79af10d077540bdb",
+    "n_cycles": 30,
+    "status": "done",
+    "wall_s": 3729.8314826488495,
+    "new_base_run": true
+  },
+  "bias:3b26aa6ca103dd2d": {
+    "section": "bias",
+    "label": "medium rerun",
+    "x": [
+      446.683592150963,
+      10.625,
+      6.0
+    ],
+    "mesh": "medium",
+    "key": "3b26aa6ca103dd2d",
+    "n_cycles": 30,
+    "status": "done",
+    "wall_s": 2581.3041381835938,
+    "new_base_run": true
+  },
+  "bias:a10503f1c3d737a5": {
+    "section": "bias",
+    "label": "medium rerun",
+    "x": [
+      100.0,
+      30.0,
+      2.0
+    ],
+    "mesh": "medium",
+    "key": "a10503f1c3d737a5",
+    "n_cycles": 15,
+    "status": "done",
+    "wall_s": 1533.7970342636108,
+    "new_base_run": true
+  },
+  "bias:7843549190c34da2": {
+    "section": "bias",
+    "label": "medium rerun",
+    "x": [
+      188.36490894898,
+      13.125,
+      6.25
+    ],
+    "mesh": "medium",
+    "key": "7843549190c34da2",
+    "n_cycles": 30,
+    "status": "done",
+    "wall_s": 2803.848484516144,
+    "new_base_run": true
+  },
+  "bias:40dc10cb10828d27": {
+    "section": "bias",
+    "label": "medium rerun",
+    "x": [
+      225.67096120793104,
+      17.2887606266886,
+      7.639154361560941
+    ],
+    "mesh": "medium",
+    "key": "40dc10cb10828d27",
+    "n_cycles": 30,
+    "status": "done",
+    "wall_s": 4077.050048351288,
+    "new_base_run": true
+  },
+  "bias:f11bb3d384d618c1": {
+    "section": "bias",
+    "label": "medium rerun",
+    "x": [
+      767.45991669761,
+      21.605514101684093,
+      5.545904606580734
+    ],
+    "mesh": "medium",
+    "key": "f11bb3d384d618c1",
+    "n_cycles": 30,
+    "status": "done",
+    "wall_s": 5186.3945434093475,
+    "new_base_run": true
+  },
+  "bias:96378503ea1e717b": {
+    "section": "bias",
+    "label": "medium rerun",
+    "x": [
+      316.89156875470877,
+      7.205089828930795,
+      9.892388980835676
+    ],
+    "mesh": "medium",
+    "key": "96378503ea1e717b",
+    "n_cycles": 30,
+    "status": "done",
+    "wall_s": 2080.8188169002533,
+    "new_base_run": true
+  },
+  "bias:b703cd00c3403ef8": {
+    "section": "bias",
+    "label": "medium rerun",
+    "x": [
+      166.7294733162348,
+      23.875466217286885,
+      2.0221614073961973
+    ],
+    "mesh": "medium",
+    "key": "b703cd00c3403ef8",
+    "n_cycles": 15,
+    "status": "done",
+    "wall_s": 1220.0326170921326,
+    "new_base_run": true
+  },
+  "bias:cd463160f6005f5b": {
+    "section": "bias",
+    "label": "medium rerun",
+    "x": [
+      129.63906186930888,
+      10.388282728381455,
+      5.757675681263208
+    ],
+    "mesh": "medium",
+    "key": "cd463160f6005f5b",
+    "n_cycles": 15,
+    "status": "done",
+    "wall_s": 1113.7423949241638,
+    "new_base_run": true
+  },
+  "equilibrium:5595de484cbaf860": {
+    "section": "equilibrium",
+    "label": "continuation",
+    "x": [
+      100.0,
+      5.0,
+      2.0
+    ],
+    "mesh": "coarse",
+    "key": "5595de484cbaf860",
+    "n_cycles": 150,
+    "budget_stop": false,
+    "status": "done",
+    "wall_s": 2000.1667141914368,
+    "new_base_run": false
+  },
+  "bias:42619e1b4ddc44f0": {
+    "section": "bias",
+    "label": "medium rerun",
+    "x": [
+      596.7545873062877,
+      14.026983752846718,
+      4.281037429347634
+    ],
+    "mesh": "medium",
+    "key": "42619e1b4ddc44f0",
+    "n_cycles": 30,
+    "status": "done",
+    "wall_s": 2817.3593595027924,
+    "new_base_run": true
+  },
+  "equilibrium:c543b081a93e0273": {
+    "section": "equilibrium",
+    "label": "continuation",
+    "x": [
+      100.0,
+      30.0,
+      2.0
+    ],
+    "mesh": "coarse",
+    "key": "c543b081a93e0273",
+    "n_cycles": 21,
+    "budget_stop": false,
+    "status": "done",
+    "wall_s": 412.91599798202515,
+    "new_base_run": false
+  },
+  "equilibrium:90d5c6fbcc23108c": {
+    "section": "equilibrium",
+    "label": "continuation",
+    "x": [
+      100.0,
+      30.0,
+      12.0
+    ],
+    "mesh": "coarse",
+    "key": "90d5c6fbcc23108c",
+    "n_cycles": 40,
+    "budget_stop": false,
+    "status": "done",
+    "wall_s": 1163.1652088165283,
+    "new_base_run": false
+  },
+  "equilibrium:4e4e412a5de7f64d": {
+    "section": "equilibrium",
+    "label": "continuation",
+    "x": [
+      100.0,
+      5.0,
+      12.0
+    ],
+    "mesh": "coarse",
+    "key": "4e4e412a5de7f64d",
+    "n_cycles": 147,
+    "budget_stop": false,
+    "status": "done",
+    "wall_s": 3254.8092968463898,
+    "new_base_run": false
+  },
+  "equilibrium:71ff8623b79721ff": {
+    "section": "equilibrium",
+    "label": "continuation",
+    "x": [
+      1000.0,
+      5.0,
+      2.0
+    ],
+    "mesh": "coarse",
+    "key": "71ff8623b79721ff",
+    "n_cycles": 150,
+    "budget_stop": false,
+    "status": "done",
+    "wall_s": 2781.04634308815,
+    "new_base_run": false
+  },
+  "equilibrium:e3f1983ea3b5830b": {
+    "section": "equilibrium",
+    "label": "continuation",
+    "x": [
+      1000.0,
+      30.0,
+      2.0
+    ],
+    "mesh": "coarse",
+    "key": "e3f1983ea3b5830b",
+    "n_cycles": 28,
+    "budget_stop": false,
+    "status": "done",
+    "wall_s": 4.226423978805542,
+    "new_base_run": false
+  },
+  "equilibrium:609eb3ed653ca0c2": {
+    "section": "equilibrium",
+    "label": "continuation",
+    "x": [
+      1000.0,
+      30.0,
+      12.0
+    ],
+    "mesh": "coarse",
+    "key": "609eb3ed653ca0c2",
+    "n_cycles": 30,
+    "budget_stop": false,
+    "status": "done",
+    "wall_s": 2.4007411003112793,
+    "new_base_run": false
+  },
+  "equilibrium:18cddc1ba5582c5e": {
+    "section": "equilibrium",
+    "label": "continuation",
+    "x": [
+      316.2,
+      17.5,
+      7.0
+    ],
+    "mesh": "coarse",
+    "key": "18cddc1ba5582c5e",
+    "n_cycles": 60,
+    "budget_stop": false,
+    "status": "done",
+    "wall_s": 3.334243059158325,
+    "new_base_run": false
+  },
+  "equilibrium:39d5b765e7ddd34d": {
+    "section": "equilibrium",
+    "label": "continuation",
+    "x": [
+      1000.0,
+      5.0,
+      12.0
+    ],
+    "mesh": "coarse",
+    "key": "39d5b765e7ddd34d",
+    "n_cycles": 103,
+    "budget_stop": false,
+    "status": "done",
+    "wall_s": 1740.4640102386475,
+    "new_base_run": false
+  },
+  "bias:6ba3737bec1c57bc": {
+    "section": "bias",
+    "label": "medium rerun",
+    "x": [
+      437.91510540312896,
+      26.967093809507787,
+      8.666411450132728
+    ],
+    "mesh": "medium",
+    "key": "6ba3737bec1c57bc",
+    "n_cycles": 30,
+    "status": "done",
+    "wall_s": 8120.91299033165,
+    "new_base_run": true
+  },
+  "equilibrium:f72b0d8c90ea0644": {
+    "section": "equilibrium",
+    "label": "continuation",
+    "x": [
+      1000.0,
+      20.0,
+      2.75
+    ],
+    "mesh": "coarse",
+    "key": "f72b0d8c90ea0644",
+    "n_cycles": 42,
+    "budget_stop": false,
+    "status": "done",
+    "wall_s": 427.58804297447205,
+    "new_base_run": false
+  },
+  "equilibrium:be8bbe107f119841": {
+    "section": "equilibrium",
+    "label": "continuation",
+    "x": [
+      1000.0,
+      28.75,
+      2.0
+    ],
+    "mesh": "coarse",
+    "key": "be8bbe107f119841",
+    "n_cycles": 30,
+    "budget_stop": false,
+    "status": "done",
+    "wall_s": 6.223137140274048,
+    "new_base_run": false
+  },
+  "equilibrium:647c8c55db45cec9": {
+    "section": "equilibrium",
+    "label": "continuation",
+    "x": [
+      1000.0,
+      16.25,
+      3.75
+    ],
+    "mesh": "coarse",
+    "key": "647c8c55db45cec9",
+    "n_cycles": 51,
+    "budget_stop": false,
+    "status": "done",
+    "wall_s": 1067.2550852298737,
+    "new_base_run": false
+  },
+  "equilibrium:a8e1d914adc5a483": {
+    "section": "equilibrium",
+    "label": "continuation",
+    "x": [
+      1000.0,
+      8.75,
+      4.75
+    ],
+    "mesh": "coarse",
+    "key": "a8e1d914adc5a483",
+    "n_cycles": 122,
+    "budget_stop": false,
+    "status": "done",
+    "wall_s": 1913.571234703064,
+    "new_base_run": false
+  },
+  "equilibrium:978a51ac7357f3e7": {
+    "section": "equilibrium",
+    "label": "continuation",
+    "x": [
+      446.683592150963,
+      10.625,
+      6.0
+    ],
+    "mesh": "coarse",
+    "key": "978a51ac7357f3e7",
+    "error": "Expecting value: line 1 column 1 (char 0)",
+    "status": "interrupted",
+    "wall_s": 0.22806715965270996,
+    "new_base_run": false,
+    "n_cycles": 84,
+    "interrupted": "host restart at about 23:11 on 2026-12-06 left the latest saved state unreadable"
+  },
+  "equilibrium:32ff93c82637bf69": {
+    "section": "equilibrium",
+    "label": "continuation",
+    "x": [
+      188.36490894898,
+      13.125,
+      6.25
+    ],
+    "mesh": "coarse",
+    "key": "32ff93c82637bf69",
+    "error": "exit code 1 (log: /home/sameedakber/synjet-cooling-surrogate/runs/synjet/32ff93c82637bf69/log.segment)",
+    "status": "interrupted",
+    "wall_s": 9.323728799819946,
+    "new_base_run": false,
+    "n_cycles": 64,
+    "interrupted": "host restart at about 23:11 on 2026-12-06 left the latest saved state unreadable"
+  },
+  "mesh:2d9eaa3627e705fc": {
+    "section": "mesh",
+    "label": "fine periodic point",
+    "x": [
+      316.2,
+      17.5,
+      2.0
+    ],
+    "mesh": "fine",
+    "key": "2d9eaa3627e705fc",
+    "n_cycles": 60,
+    "budget_stop": false,
+    "status": "done",
+    "wall_s": 3215.139986515045,
+    "new_base_run": false
+  },
+  "mesh:f35249f6eb1b9ad8": {
+    "section": "mesh",
+    "label": "fine mid point (aperiodic)",
+    "x": [
+      316.2,
+      17.5,
+      7.0
+    ],
+    "mesh": "fine",
+    "key": "f35249f6eb1b9ad8",
+    "n_cycles": 75,
+    "budget_stop": false,
+    "status": "done",
+    "wall_s": 20161.208053588867,
+    "new_base_run": true
+  },
+  "mesh:f12d55669d99cf16": {
+    "section": "mesh",
+    "label": "fine large H/d (aperiodic)",
+    "x": [
+      311.868650676,
+      18.6428207625,
+      11.4140160456
+    ],
+    "mesh": "fine",
+    "key": "f12d55669d99cf16",
+    "n_cycles": 76,
+    "budget_stop": true,
+    "status": "done",
+    "wall_s": 37751.1238090992,
+    "new_base_run": true
   }
 }
