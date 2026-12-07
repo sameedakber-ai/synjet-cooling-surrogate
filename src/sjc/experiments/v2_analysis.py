@@ -165,8 +165,12 @@ def mesh_study(cfg: Config, paths: Paths) -> dict[str, Any]:
                 lv[level]["v1_protocol"] = {y: r.output(y) for y in Y_COLS}
                 lv[level]["v1_protocol_cycles"] = r.n_cycles
         pairs: dict[str, Any] = {}
-        for a, b in zip(ms.levels[:-1], ms.levels[1:], strict=True):
-            if lv.get(a) is None or lv.get(b) is None:
+        # adjacent levels as planned; coarse against fine added after seeing
+        # the fine-mesh results (post hoc): the production mesh's total error
+        # against the finest level
+        compare = [*zip(ms.levels[:-1], ms.levels[1:], strict=True), (ms.levels[0], ms.levels[-1])]
+        for a, b in compare:
+            if lv.get(a) is None or lv.get(b) is None or f"{a}_vs_{b}" in pairs:
                 continue
             row = {}
             for y in Y_COLS:
@@ -183,6 +187,7 @@ def mesh_study(cfg: Config, paths: Paths) -> dict[str, Any]:
                 }
             if lv[a]["window"] != lv[b]["window"]:
                 row["post_hoc_same_window"] = same_window_pairs(cfg, paths, x, a, b)
+            row["post_hoc"] = (a, b) == (ms.levels[0], ms.levels[-1]) and len(ms.levels) > 2
             pairs[f"{a}_vs_{b}"] = row
         rich = {}
         if all(lv.get(level) is not None for level in ms.levels):

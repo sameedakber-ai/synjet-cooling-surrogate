@@ -187,6 +187,7 @@ v2:
     window_drift_max: 0.03   # largest relative least-squares change across the window
     extend_cycles: 15        # added if the window fails the drift test
     max_extends: 2
+    richardson_min_order: 1.0  # post hoc: below this observed order the extrapolated value is not quoted in the README
   bias:
     level: medium            # rerun level for the box-wide bias
     n_sobol: 8               # first usable points of the training Sobol design (seed 11)

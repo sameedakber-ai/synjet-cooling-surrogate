@@ -637,9 +637,12 @@ def fig_sensitivity(e5: dict[str, Any], out: Path, dpi: int) -> list[Path]:
 V2_NOTE = NOTE + " v2 pass (docs/DECISIONS.md, v2 plan)."
 
 
-def fig_v2_mesh(mesh: dict[str, Any], n_slot: dict[str, int], out: Path, dpi: int) -> list[Path]:
+def fig_v2_mesh(
+    mesh: dict[str, Any], n_slot: dict[str, int], out: Path, dpi: int, min_order: float
+) -> list[Path]:
     """Three-mesh study: 45-cycle window means with 2 batch-means standard errors,
-    the v1-protocol values, and the Richardson extrapolation where applicable."""
+    the v1-protocol values, and the Richardson extrapolation where applicable
+    with an observed order of at least ``min_order``."""
     pts = mesh["points"]
     fig, axes = plt.subplots(3, len(pts), figsize=(3.4 * len(pts), 7.4), squeeze=False)
     for j, p in enumerate(pts):
@@ -660,9 +663,13 @@ def fig_v2_mesh(mesh: dict[str, Any], n_slot: dict[str, int], out: Path, dpi: in
                 )
                 ax.plot(xs, v1, "s", mfc="white", mec=MUTED, label="v1 protocol (15 or 5 cycles)")
             rr = p["richardson"].get(y)
-            if rr and rr["applicable"]:
+            if rr and rr["applicable"] and rr["order"] >= min_order:
                 ax.axhline(
-                    rr["extrapolated"], color=ORANGE, ls="--", lw=1, label="Richardson limit"
+                    rr["extrapolated"],
+                    color=ORANGE,
+                    ls="--",
+                    lw=1,
+                    label="Richardson extrapolation",
                 )
             ax.set_xticks(list(n_slot.values()))
             if i == 0:
@@ -674,8 +681,20 @@ def fig_v2_mesh(mesh: dict[str, Any], n_slot: dict[str, int], out: Path, dpi: in
                 ax.set_ylabel(OUT_NAMES[y])
             if i == 2:
                 ax.set_xlabel("cells across the slot")
-    axes[0, 0].legend(fontsize=6.5, loc="best")
-    fig.tight_layout()
+    labelled: dict[str, Any] = {}
+    for ax in axes.flat:
+        for h, lab in zip(*ax.get_legend_handles_labels(), strict=True):
+            labelled.setdefault(lab, h)
+    fig.legend(
+        labelled.values(),
+        labelled.keys(),
+        fontsize=7,
+        loc="upper center",
+        bbox_to_anchor=(0.5, 1.0),
+        ncol=3,
+        frameon=False,
+    )
+    fig.tight_layout(rect=(0, 0, 1, 0.96))
     return save(fig, out, "fig9_v2_mesh", dpi, V2_NOTE)
 
 

@@ -256,6 +256,7 @@ class MeshStudyV2Config:
     window_drift_max: float
     extend_cycles: int
     max_extends: int
+    richardson_min_order: float
 
 
 @dataclass(frozen=True)

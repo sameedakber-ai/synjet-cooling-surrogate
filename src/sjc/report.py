@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 import math
 import re
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -416,7 +417,9 @@ def make_figures(cfg: Config, paths: Paths) -> list[Path]:
         made += plotting.fig_sensitivity(e5, out, dpi)
     if (v2 := _maybe(paths.result("v2", "v2.json"))) is not None:
         n_slot = {k: v.n_slot for k, v in cfg.mesh.levels.items()}
-        made += plotting.fig_v2_mesh(v2["mesh"], n_slot, out, dpi)
+        made += plotting.fig_v2_mesh(
+            v2["mesh"], n_slot, out, dpi, cfg.v2.mesh_study.richardson_min_order
+        )
         made += plotting.fig_v2_bias(v2["bias"], out, dpi)
         made += plotting.fig_v2_equilibrium(v2["equilibrium"], out, dpi)
         maps = dict(np.load(paths.result("v2", "pareto_maps.npz")))
@@ -691,6 +694,8 @@ def _v2_settings(cfg: Config) -> dict[str, Any]:
         "mesh_max_cycles": v.mesh_study.n_cycles
         + v.mesh_study.max_extends * v.mesh_study.extend_cycles,
         "window_drift_max": v.mesh_study.window_drift_max,
+        "richardson_min_order": v.mesh_study.richardson_min_order,
+        "refinement_ratio": v.mesh_study.refinement_ratio,
         "n_sobol": v.bias.n_sobol,
         "p_value": v.bias.p_value,
         "eq_window": v.equilibrium.window,
@@ -709,7 +714,8 @@ def _v2_cfd(paths: Paths) -> dict[str, Any]:
     m = read_json(d / "cfd_manifest.json")
     b = read_json(d / "cfd_budget.json")
     end = b.get("end", (d / "cfd_manifest.json").stat().st_mtime)
-    used_h = min((end - b["start"]) / 3600.0, b["hours"])
+    # not capped: a solver call started before the deadline finishes after it
+    used_h = (end - b["start"]) / 3600.0
     by_status: dict[str, int] = {}
     for r in m.values():
         by_status[r["status"]] = by_status.get(r["status"], 0) + 1
@@ -784,20 +790,21 @@ def _v2_new_checks(cfg: Config, v2: dict[str, Any]) -> list[dict[str, Any]]:
         )
     lv = v.mesh_study.levels
     for p in v2["mesh"]["points"]:
-        pair = p["pairs"].get(f"{lv[0]}_vs_{lv[1]}")
-        if not pair:
-            continue
-        zs = ", ".join(f"{V2_NAMES[y]} {pair[y]['z']:.1f}" for y in V2_NAMES)
-        res = [V2_NAMES[y] for y in V2_NAMES if pair[y]["resolved"]]
-        out.append(
-            {
-                "name": f"{p['label']}: coarse vs medium difference resolved "
-                f"(abs(difference) > {v.z_resolved:g} s.e.)",
-                "target": "reported",
-                "value": f"z: {zs}",
-                "status": ", ".join(res) + " resolved" if res else "none resolved",
-            }
-        )
+        for a, b in pairwise(lv):
+            pair = p["pairs"].get(f"{a}_vs_{b}")
+            if not pair:
+                continue
+            zs = ", ".join(f"{V2_NAMES[y]} {pair[y]['z']:.1f}" for y in V2_NAMES)
+            res = [V2_NAMES[y] for y in V2_NAMES if pair[y]["resolved"]]
+            out.append(
+                {
+                    "name": f"{p['label']}: {a} vs {b} difference resolved "
+                    f"(abs(difference) > {v.z_resolved:g} s.e.)",
+                    "target": "reported",
+                    "value": f"z: {zs}",
+                    "status": ", ".join(res) + " resolved" if res else "none resolved",
+                }
+            )
     bt = v2["bias"]["tests"]
     if bt:
         ps = ", ".join(
