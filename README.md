@@ -6,6 +6,161 @@ and power-law surrogates for cooling and actuation power, POD of the flow and of
 the Nusselt profile, and a Pareto front of cooling against power checked by
 fresh CFD. Every number below is generated from `results/summary.json`.
 
+## v1 → v2
+
+The first version (git tag `v1`) failed two verification checks that bear on
+every result: the coarse-to-medium mesh comparison at the mid point, and the
+balance between the heat put in by the strip and the heat leaving the domain.
+The second pass (v2) used at most 24 hours of CFD wall time
+(24.1 h used, as the last solver call finished after the deadline) to separate mesh error from cycle-to-cycle noise, to
+measure the mesh bias across the box, to continue runs towards thermal
+equilibrium, and to give the GPs an input-dependent noise. The plan was
+committed before any v2 run (`docs/DECISIONS.md`, "v2 plan"); deviations and
+post hoc analyses are listed under "v2 execution notes". v1 results are kept in
+`results/v1/`.
+
+**v1 gates, unchanged, with their v2 values.** Mesh rows use the 45-cycle
+windows of v2 (difference of the coarse mesh relative to the medium mesh, plus
+or minus one standard error). For E1 and E4 the v2 column uses training and
+holdout targets corrected for thermal equilibration; the v1 column remains the
+result for the uncorrected targets.
+
+| Exp. | Check | Target | v1 | v2 | v2 basis |
+|---|---|---|---|---|---|
+| E0 | channel Nu_Dh vs 7.54 | < 2% | 0.006% (pass) | not rerun (pass) | unchanged |
+| E0 | mid point: mesh coarse vs medium, Nu_avg | < 3% | 4.97% (FAIL) | 3.01% +- 2.37% (FAIL) | 45-cycle windows, +- 1 standard error |
+| E0 | mid point: mesh coarse vs medium, Nu_0 | < 5% | 6.42% (FAIL) | 3.19% +- 3.38% (pass) | 45-cycle windows, +- 1 standard error |
+| E0 | mid point: mesh coarse vs medium, P* | < 3% | 5.78% (FAIL) | 5.94% +- 3.41% (FAIL) | 45-cycle windows, +- 1 standard error |
+| E0 | mid point: Co 0.5 vs 0.25, Nu_avg | < 3% | 2.17% (pass) | not rerun (pass) | unchanged |
+| E0 | mid point: Co 0.5 vs 0.25, Nu_0 | < 5% | 3.17% (pass) | not rerun (pass) | unchanged |
+| E0 | mid point: Co 0.5 vs 0.25, P* | < 3% | 9.53% (FAIL) | not rerun (FAIL) | unchanged |
+| E0 | periodic point, post hoc: mesh coarse vs medium, Nu_avg | < 3% | 1.38% (pass) | 1.28% +- 0.08% (pass) | 45-cycle windows, +- 1 standard error |
+| E0 | periodic point, post hoc: mesh coarse vs medium, Nu_0 | < 5% | 9.68% (FAIL) | 9.88% +- 0.06% (FAIL) | 45-cycle windows, +- 1 standard error |
+| E0 | periodic point, post hoc: mesh coarse vs medium, P* | < 3% | 1.83% (pass) | 1.84% +- 0.00% (pass) | 45-cycle windows, +- 1 standard error |
+| E0 | periodic point, post hoc: Co 0.5 vs 0.25, Nu_avg | < 3% | 0.03% (pass) | not rerun (pass) | unchanged |
+| E0 | periodic point, post hoc: Co 0.5 vs 0.25, Nu_0 | < 5% | 1.20% (pass) | not rerun (pass) | unchanged |
+| E0 | periodic point, post hoc: Co 0.5 vs 0.25, P* | < 3% | 0.21% (pass) | not rerun (pass) | unchanged |
+| E0 | slot net mass flux / stroke volume (worst run) | < 0.1% | 0.0007% (pass) | not rerun (pass) | unchanged |
+| E0 | strip heat in vs open-boundary heat out (worst run) | < 3% | 100.00% (FAIL) | 27.40% (FAIL) | after continuation, worst of 9 E0 runs |
+| E0 | corners: usable (periodic, or trend < 1% per cycle) | all 9 | 7 of 9 (FAIL) | 6 of 9 (FAIL) | trend test on the final 15-cycle window |
+| E0 | corners: jet formation (Holman) | all | all (pass) | not rerun (pass) | unchanged |
+| E0 | corners: Nu_avg increases with Re | 4 of 4 | 4 of 4 (pass) | 4 of 4 (pass) | equilibrated values |
+| E0 | corners: run wall time | <= 25 min | max 62.7 min (FAIL) | not rerun (FAIL) | unchanged |
+| CFD | campaign runs excluded (trend test) | reported | 4 of 45 (n/a) | not rerun (n/a) | unchanged |
+| E1 | holdout R2 Nu_avg | >= 0.95 | 0.968 (pass) | 0.968 (pass) | equilibration-corrected targets |
+| E1 | holdout R2 Nu_0 | >= 0.95 | 0.884 (FAIL) | 0.893 (FAIL) | equilibration-corrected targets |
+| E1 | holdout R2 P* | >= 0.95 | 0.779 (FAIL) | 0.771 (FAIL) | equilibration-corrected targets |
+| E1 | 90% coverage Nu_avg (8 points, coarse) | 75% to 100% | 75% (pass) | 62% (FAIL) | equilibration-corrected targets |
+| E1 | 90% coverage Nu_0 (8 points, coarse) | 75% to 100% | 100% (pass) | 75% (pass) | equilibration-corrected targets |
+| E1 | 90% coverage P* (8 points, coarse) | 75% to 100% | 75% (pass) | 75% (pass) | equilibration-corrected targets |
+| E1 | Nu(x) median relative L2 error | <= 5% | 5.72% (FAIL) | 8.16% (FAIL) | equilibration-corrected targets |
+| E4 | front (a) CFD checks within GP 95% or 5% | 4 of 4 | 3 of 4 (FAIL) | 2 of 4 (FAIL) | equilibration-corrected targets |
+| E4 | front (b) CFD checks within GP 95% or 5% | 4 of 4 | 3 of 4 (FAIL) | 3 of 4 (FAIL) | equilibration-corrected targets |
+
+**New checks (v2; none replaces a v1 gate).**
+
+| Check | Target | Value | Status |
+|---|---|---|---|
+| heat budget with stored heat, abs(in - out - stored) / in (worst of 15 continued runs) | < 3% | 0.13% | pass |
+| thermal equilibrium reached within 150 cycles | all 15 | 11 of 15 | FAIL |
+| Nu_avg drift from the v1 value (largest of the continued runs) | material if > 3% | 34.6% | material |
+| mesh-study windows pass the drift test (< 3% over 45 cycles) | all 9 | 7 of 9 | FAIL |
+| mid point (aperiodic): coarse vs medium difference resolved (abs(difference) > 2 s.e.) | reported | z: Nu_avg 1.3, Nu_0 0.9, P* 1.7 | none resolved |
+| mid point (aperiodic): medium vs fine difference resolved (abs(difference) > 2 s.e.) | reported | z: Nu_avg 2.2, Nu_0 2.3, P* 3.1 | Nu_avg, Nu_0, P* resolved |
+| periodic point: coarse vs medium difference resolved (abs(difference) > 2 s.e.) | reported | z: Nu_avg 16.6, Nu_0 169.9, P* 550.1 | Nu_avg, Nu_0, P* resolved |
+| periodic point: medium vs fine difference resolved (abs(difference) > 2 s.e.) | reported | z: Nu_avg 9.9, Nu_0 7.1, P* 21.3 | Nu_avg, Nu_0, P* resolved |
+| large H/d (aperiodic): coarse vs medium difference resolved (abs(difference) > 2 s.e.) | reported | z: Nu_avg 1.3, Nu_0 2.6, P* 5.0 | Nu_0, P* resolved |
+| large H/d (aperiodic): medium vs fine difference resolved (abs(difference) > 2 s.e.) | reported | z: Nu_avg 3.6, Nu_0 4.7, P* 1.4 | Nu_avg, Nu_0 resolved |
+| coarse-to-medium bias systematic over the box (15 paired runs; p of mean / of linear trend) | p < 0.05 | Nu_avg 0.092 / 0.110, Nu_0 0.052 / 0.143, P* 0.229 / 0.576 | not systematic |
+
+**What v2 established.**
+
+- **Mesh, mid point.** Over 45-cycle windows the coarse mesh differs from the
+  medium mesh by -3.0% +- 2.4% (Nu_avg),
+  -3.2% +- 3.4% (Nu_0) and 5.9% +- 3.4% (P*);
+  none exceeds 2 standard errors, so the v1 failure at this point is
+  within the cycle-to-cycle sampling noise of the aperiodic flow. The point
+  values still miss the unchanged gate for Nu_avg and P*.
+- **Mesh, periodic point.** Without sampling noise, Nu_avg (-1.3%) and
+  P* (1.8%) are within their targets and Nu_0 (9.9%) is not:
+  the coarse mesh has a real discretisation error at the stagnation point.
+- **Mesh, large spacing.** P* differs by -8.3% +- 1.7% and Nu_0 by
+  16.9% +- 6.4%, both resolved. The medium-mesh run kept drifting
+  (its window changes by -10.4%), so the planned comparison
+  uses different windows; over identical windows (post hoc) Nu_avg differs by
+  -1.4% +- 2.4% (cycles 16 to 60) and 5.4% +- 3.2%
+  (cycles 46 to 90), and P* by -9.0% and -9.0%.
+- **Fine mesh.** Medium relative to fine (about twice the medium cell count):
+  mid point (aperiodic): Nu_avg -4.8% +- 2.2%, Nu_0 -6.5% +- 2.9%, P* 11.6% +- 3.7%.
+  periodic point: Nu_avg -1.2% +- 0.1%, Nu_0 3.0% +- 0.4%, P* 1.2% +- 0.1%.
+  large H/d (aperiodic): Nu_avg -9.8% +- 2.8%, Nu_0 -18.7% +- 4.0%, P* 3.8% +- 2.7% (the fine run was stopped by the budget at 76 cycles; its window, cycles 32 to 76, fails the drift test).
+  At the mid point all three medium-to-fine differences are larger than the
+  coarse-to-medium ones, and at large spacing those of Nu_avg and Nu_0 are
+  (there the windows differ; over identical windows, post hoc, Nu_avg differs
+  by -3.5% +- 1.9% over cycles 16 to 60 and -6.1% +- 2.3% over cycles 32 to 76). Neither the coarse
+  nor the medium mesh is in the asymptotic range at the aperiodic points,
+  and the differences above measure discretisation error only between those
+  two levels. Against
+  the fine mesh the coarse (production) mesh differs by (post hoc):
+  mid point (aperiodic): Nu_avg -7.7%, Nu_0 -9.4%, P* 18.3%;
+  periodic point: Nu_avg -2.5%, Nu_0 13.2%, P* 3.0%;
+  large H/d (aperiodic): Nu_avg -5.5%, Nu_0 -4.9%, P* -4.8%.
+  Richardson extrapolation (refinement ratio 1.5) needs a monotone change that
+  shrinks under refinement:
+  mid point (aperiodic): Nu_avg differences grow; Nu_0 differences grow; P* differences grow.
+  periodic point: Nu_avg observed order 0.05, below 1, no reliable extrapolation; Nu_0 order 3.0, coarse error 14.6%; P* order 1.2, coarse error 5.1%.
+  large H/d (aperiodic): Nu_avg not monotone; Nu_0 not monotone; P* not monotone.
+- **Mesh bias over the box.** At 15 points (the E4 check points,
+  8 training-design points and the large-spacing point) the medium mesh
+  relative to the coarse mesh differs on average by -1.6% (Nu_avg, p = 0.092),
+  -4.6% (Nu_0, p = 0.052) and 1.5% (P*, p = 0.229), with
+  point-to-point scatter (RMS) of 3.8%, 9.5% and 4.8%. Neither
+  the mean nor a linear trend in (log10 Re, L0/d, H/d) is significant at
+  p < 0.05 (the Nu_0 mean comes closest), so no bias model was fitted. The Re trend of the Nu_avg ratio
+  would change the power-law Re exponent by -0.023 +- 0.010.
+  Between these two levels the mesh error is mainly scatter of a few per
+  cent, of the size of the sampling noise, not a shift of the response
+  surface. Because the medium mesh is itself not converged (above), this does
+  not show that the front location, the spacing optimum and the Re exponent
+  are robust against a mesh-independent solution; three fine-mesh points
+  cannot test that.
+- **Thermal equilibrium.** 15 runs (the E0 corners and centre and the E4
+  check points) were continued for up to 150 cycles: 11 reached the
+  criterion, 2 reached the cap and 2 were interrupted by a host restart. With
+  the stored heat counted, the budget closes to within 0.13% in every run,
+  so the v1 imbalance is heat being stored in the gap, not a numerical loss.
+  Nu_avg drifts from the v1 value by between -34.6% and
+  19.2% (the largest increase has a standard error of 11.9%), P* by
+  at most 8.7%. The largest drifts are at
+  the corners with the shortest stroke, L0/d = 5, where the gap fills with warm
+  fluid slowly; most runs at long stroke were near balance within the v1
+  window. The drift is
+  material (above 3%).
+- **Corrected targets.** The pre-registered model ln(y_eq / y_v1) = b × imbalance
+  gives b = -0.20 +- 0.08 for Nu_avg but explains only 17% of the
+  variance of the drift, so the correction is coarse. With the corrected
+  targets the likely part of front (b) has median H/d 5.50 and L0/d
+  12.50 (v1: 5.75 and 11.25), the spacing optimum has median
+  H/d 5.50 (v1: 5.50) and the Re exponent is
+  0.544 [0.495, 0.593] (v1: 0.538). These design conclusions
+  change little. The holdout coverage of Nu_avg falls to 62% and the
+  profile error rises to 8.2%, because the correction adds scatter
+  that the inputs do not explain.
+- **Input-dependent noise.** GPs with a per-run noise from a second GP on
+  the batch-means variance give holdout R^2 of 0.967, 0.885 and 0.784
+  (v1: 0.968, 0.884, 0.779) with unchanged coverage. The holdout runs'
+  own sampling error caps R^2 at 0.995 for Nu_0 and 0.996 for P*,
+  so their shortfall is model error, not irreducible scatter. The likely part
+  of front (b) changes from 129 to 135 grid points, with medians H/d
+  5.75 and L0/d 11.88; the probability of optimality changes by at most
+  0.17 at any grid point.
+- **Unanswered.**
+  - equilibrium run at (446.7, 10.62, 6) on the coarse mesh: interrupted at 84 cycles.
+  - equilibrium run at (188.4, 13.12, 6.25) on the coarse mesh: interrupted at 64 cycles.
+  - mesh run at (311.9, 18.64, 11.41) on the fine mesh: stopped by the budget at 76 cycles.
+  - The campaign runs themselves were not continued to equilibrium; their
+  targets are corrected only through the model above.
+
 ## Motivation
 
 A synthetic jet is formed from the surrounding fluid by an oscillating
@@ -226,12 +381,15 @@ wall times (3 concurrent serial runs on a 2-core, 4-thread laptop CPU):
   trend test with the same tolerance (docs/DECISIONS.md).
 - **Thermal equilibrium of the confined gap.** Heat leaves the domain only
   through the lateral boundaries 20d away, and the jet re-ingests warmed
-  fluid near the slot during suction. Within the simulated cycles the strip heat
-  input and the heat leaving the open boundaries did not balance (worst E0 run:
-  100%), and slow downward trends of Nu remain in some runs. The
-  reported Nusselt numbers are therefore those reached within at most thirty
-  cycles, not those of a fully equilibrated gap; the long-time values are
-  likely somewhat lower where re-ingestion matters.
+  fluid near the slot during suction, so the gap warms over many cycles. The
+  campaign targets are the values reached within at most thirty cycles. Of the
+  15 runs continued in v2, 11 reached a balanced heat budget within
+  150 cycles; the strip-average Nusselt number moved by up to
+  35% (mostly down, and most at the shortest stroke), and the
+  worst remaining imbalance is 27% at the cap. A
+  coarse correction of the targets leaves the front location, the spacing
+  optimum and the Re exponent unchanged, but absolute Nusselt numbers of slowly
+  equilibrating designs are uncertain by tens of per cent.
 - **Prescribed slot velocity.** A uniform sinusoidal velocity is imposed at the
   bottom of a slot channel 5d long; the cavity, diaphragm and their
   dynamics are not modelled.
@@ -240,9 +398,17 @@ wall times (3 concurrent serial runs on a 2-core, 4-thread laptop CPU):
   temperature).
 - **P_hyd is a hydrodynamic proxy:** the net rate of work done on the fluid at
   the slot-channel inlet, not electrical power, and blind to actuator losses.
-- **Mesh checked at two points, one of them noise-free,** and with two levels only: Nu_avg and P* passed
-  at the periodic check point, Nu_0 did not (coarse against medium mesh); the
-  production mesh is the coarse level by a budget decision.
+- **Mesh.** The production mesh is the coarse level. Against the medium mesh,
+  the Nu_avg differences at the aperiodic points are within the
+  cycle-to-cycle noise, and over 15 paired points there is no systematic
+  bias (scatter of 3.8% in Nu_avg and 4.8% in P*). Resolved errors
+  remain in Nu_0 at the periodic point (9.9%) and in Nu_0 and P* at large
+  spacing (16.9% and -8.3%). Nu_0 is the least mesh-converged output.
+  A third, fine level shows that at the aperiodic points the differences do
+  not shrink under refinement: the coarse mesh differs from the fine mesh by
+  -7.7% in Nu_avg and 18.3% in P* at the mid point. Absolute values
+  carry a mesh error of this order, and there is no mesh-independent value
+  at the aperiodic points.
 - **A three-parameter box** at fixed slot geometry, Prandtl number, strip width
   and domain width.
 

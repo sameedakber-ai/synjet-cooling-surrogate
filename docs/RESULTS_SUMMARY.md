@@ -37,6 +37,144 @@ Methods: `docs/METHODS.md`. Choices and deviations: `docs/DECISIONS.md`.
 | E4 | front (a) CFD checks within GP 95% or 5% | 4 of 4 | 3 of 4 | FAIL |
 | E4 | front (b) CFD checks within GP 95% or 5% | 4 of 4 | 3 of 4 | FAIL |
 
+## v2: mesh, equilibrium and input-dependent noise
+
+Plan and deviations: `docs/DECISIONS.md` ("v2 plan", "v2 execution notes").
+CFD wall time used: 24.1 h of 24 h (41.4 h summed over jobs run concurrently).
+
+### Mesh study: long windows
+
+Window means with batch-means standard errors (5-cycle batches over a
+45-cycle window, after a drift test). Differences are of the coarser mesh
+relative to the finer one. The coarse against fine comparison was added after
+the fine-mesh results were seen (post hoc). A run stopped by the budget is
+averaged over its last 45 cycles.
+
+| Point | Mesh | Cells | Cycles run | Window | Drift test | Nu_avg (s.e.) | Nu_0 (s.e.) | P* (s.e.) |
+|---|---|---|---|---|---|---|---|---|
+| mid point (aperiodic) | coarse | 8682 | 60 | 16 to 60 | -0.7% | 7.354 (1.4%) | 7.997 (2.3%) | 7.656 (2.4%) |
+| mid point (aperiodic) | medium | 16410 | 60 | 16 to 60 | 1.0% | 7.583 (2.0%) | 8.261 (2.6%) | 7.227 (2.2%) |
+| mid point (aperiodic) | fine | 32306 | 75 | 31 to 75 | 0.6% | 7.968 (1.2%) | 8.832 (1.6%) | 6.474 (2.5%) |
+| periodic point | coarse | 4448 | 60 | 16 to 60 | -0.4% | 6.743 (0.1%) | 8.271 (0.0%) | 5.695 (0.0%) |
+| periodic point | medium | 7410 | 60 | 16 to 60 | -0.5% | 6.831 (0.1%) | 7.527 (0.0%) | 5.592 (0.0%) |
+| periodic point | fine | 13470 | 60 | 16 to 60 | 0.1% | 6.917 (0.1%) | 7.307 (0.4%) | 5.528 (0.1%) |
+| large H/d (aperiodic) | coarse | 12624 | 60 | 16 to 60 | -2.5% | 6.304 (2.0%) | 6.350 (2.7%) | 6.239 (1.3%) |
+| large H/d (aperiodic) | medium | 24410 | 90 | 46 to 90 | -10.4% | 6.018 (2.9%) | 5.432 (4.8%) | 6.801 (1.3%) |
+| large H/d (aperiodic) | fine | 48649 | 76 | 32 to 76 | -4.8% | 6.672 (0.9%) | 6.678 (1.2%) | 6.550 (2.3%) |
+
+| Point | Pair | Window | Nu_avg | Nu_0 | P* |
+|---|---|---|---|---|---|
+| mid point (aperiodic) | coarse vs medium | planned | -3.0% +- 2.4% (z 1.3) | -3.2% +- 3.4% (z 0.9) | 5.9% +- 3.4% (z 1.7) | 
+| mid point (aperiodic) | medium vs fine | planned | -4.8% +- 2.2% (z 2.2) | -6.5% +- 2.9% (z 2.3) | 11.6% +- 3.7% (z 3.1) | 
+| mid point (aperiodic) | medium vs fine | cycles 16 to 60 (post hoc) | -4.2% +- 2.3% (z 1.8) | -5.8% +- 3.2% (z 1.8) | 9.4% +- 3.6% (z 2.6) | 
+| mid point (aperiodic) | coarse vs fine | own windows (post hoc) | -7.7% +- 1.7% (z 4.4) | -9.4% +- 2.5% (z 3.7) | 18.3% +- 4.1% (z 4.5) | 
+| mid point (aperiodic) | coarse vs fine | cycles 16 to 60 (post hoc) | -7.1% +- 1.8% (z 3.9) | -8.5% +- 2.8% (z 3.0) | 15.9% +- 4.0% (z 4.0) | 
+| periodic point | coarse vs medium | planned | -1.3% +- 0.1% (z 16.6) | 9.9% +- 0.1% (z 169.9) | 1.8% +- 0.0% (z 550.1) | 
+| periodic point | medium vs fine | planned | -1.2% +- 0.1% (z 9.9) | 3.0% +- 0.4% (z 7.1) | 1.2% +- 0.1% (z 21.3) | 
+| periodic point | coarse vs fine | own windows (post hoc) | -2.5% +- 0.1% (z 21.0) | 13.2% +- 0.5% (z 28.3) | 3.0% +- 0.1% (z 54.3) | 
+| large H/d (aperiodic) | coarse vs medium | planned | 4.7% +- 3.7% (z 1.3) | 16.9% +- 6.4% (z 2.6) | -8.3% +- 1.7% (z 5.0) | 
+| large H/d (aperiodic) | coarse vs medium | cycles 16 to 60 (post hoc) | -1.4% +- 2.4% (z 0.6) | 6.9% +- 4.7% (z 1.5) | -9.0% +- 1.7% (z 5.4) | 
+| large H/d (aperiodic) | coarse vs medium | cycles 46 to 90 (post hoc) | 5.4% +- 3.2% (z 1.7) | 17.7% +- 5.7% (z 3.1) | -9.0% +- 1.5% (z 6.1) | 
+| large H/d (aperiodic) | medium vs fine | planned | -9.8% +- 2.8% (z 3.6) | -18.7% +- 4.0% (z 4.7) | 3.8% +- 2.7% (z 1.4) | 
+| large H/d (aperiodic) | medium vs fine | cycles 16 to 60 (post hoc) | -3.5% +- 1.9% (z 1.8) | -9.5% +- 3.4% (z 2.8) | 4.3% +- 2.8% (z 1.6) | 
+| large H/d (aperiodic) | medium vs fine | cycles 32 to 76 (post hoc) | -6.1% +- 2.3% (z 2.6) | -14.6% +- 4.1% (z 3.6) | 5.1% +- 2.8% (z 1.8) | 
+| large H/d (aperiodic) | coarse vs fine | own windows (post hoc) | -5.5% +- 2.1% (z 2.7) | -4.9% +- 2.8% (z 1.8) | -4.8% +- 2.5% (z 1.9) | 
+| large H/d (aperiodic) | coarse vs fine | cycles 16 to 60 (post hoc) | -4.8% +- 2.2% (z 2.1) | -3.3% +- 2.9% (z 1.1) | -5.1% +- 2.5% (z 2.1) | 
+| large H/d (aperiodic) | coarse vs fine | cycles 32 to 76 (post hoc) | -6.2% +- 2.1% (z 3.0) | -6.2% +- 2.6% (z 2.4) | -4.5% +- 2.5% (z 1.8) | 
+
+Richardson extrapolation (refinement ratio 1.5):
+
+| Point | Output | Change under refinement | Observed order | Extrapolated | Coarse error | Fine error |
+|---|---|---|---|---|---|---|
+| mid point (aperiodic) | Nu_avg | monotone, growing | -1.29 | n/a | n/a | n/a |
+| mid point (aperiodic) | Nu_0 | monotone, growing | -1.90 | n/a | n/a | n/a |
+| mid point (aperiodic) | P_star | monotone, growing | -1.39 | n/a | n/a | n/a |
+| periodic point | Nu_avg | monotone, shrinking | 0.05 | 11.433 | -41.0% | -39.5% |
+| periodic point | Nu_0 | monotone, shrinking | 3.01 | 7.215 | 14.6% | 1.3% |
+| periodic point | P_star | monotone, shrinking | 1.15 | 5.420 | 5.1% | 2.0% |
+| large H/d (aperiodic) | Nu_avg | not monotone | n/a | n/a | n/a | n/a |
+| large H/d (aperiodic) | Nu_0 | not monotone | n/a | n/a | n/a | n/a |
+| large H/d (aperiodic) | P_star | not monotone | n/a | n/a | n/a | n/a |
+
+An observed order far below the formal second order of the scheme means the
+differences are not in the asymptotic range, and the extrapolated value is
+then not reliable; the README quotes it only for an observed order of at
+least 1 (a presentation rule set after seeing the values, post hoc).
+
+### Coarse-to-medium bias at the paired points
+
+Medium relative to coarse, v1 run protocol on both meshes.
+
+| Re | L0/d | H/d | E4 check point | Regime (coarse, medium) | Nu_avg | Nu_0 | P* |
+|---|---|---|---|---|---|---|---|
+| 1000 | 8.75 | 4.75 | yes | aperiodic, aperiodic | -4.2% | -8.9% | 8.7% |
+| 1000 | 16.25 | 3.75 | yes | periodic, aperiodic | -10.5% | -24.4% | 5.7% |
+| 1000 | 20 | 2.75 | yes | periodic, aperiodic | 1.8% | 4.0% | -5.9% |
+| 1000 | 28.75 | 2 | yes | aperiodic, aperiodic | -2.8% | -14.9% | -0.5% |
+| 446.7 | 10.62 | 6 | yes | aperiodic, aperiodic | -3.0% | -4.5% | -1.0% |
+| 188.4 | 13.12 | 6.25 | yes | aperiodic, aperiodic | 1.3% | 5.8% | 0.3% |
+| 100 | 30 | 2 | yes | periodic, periodic | 0.3% | -0.3% | 0.5% |
+| 225.7 | 17.29 | 7.639 | no | aperiodic, aperiodic | 1.2% | 0.0% | -7.3% |
+| 767.5 | 21.61 | 5.546 | no | aperiodic, aperiodic | -5.3% | -7.4% | 3.5% |
+| 316.9 | 7.205 | 9.892 | no | aperiodic, aperiodic | -1.2% | -2.6% | 1.1% |
+| 166.7 | 23.88 | 2.022 | no | periodic, periodic | -0.2% | -0.9% | -0.7% |
+| 129.6 | 10.39 | 5.758 | no | periodic, periodic | 0.5% | 1.0% | 0.1% |
+| 437.9 | 26.97 | 8.666 | no | aperiodic, aperiodic | 2.0% | 1.8% | 4.8% |
+| 596.8 | 14.03 | 4.281 | no | periodic, aperiodic | -3.2% | -7.6% | 6.1% |
+| 311.9 | 18.64 | 11.41 | no | aperiodic, aperiodic | -0.3% | -5.3% | 9.1% |
+
+| Output | Mean | p (mean) | p (linear trend) | RMS | Largest |
+|---|---|---|---|---|---|
+| Nu_avg | -1.6% | 0.092 | 0.110 | 3.8% | 10.5% |
+| Nu_0 | -4.6% | 0.052 | 0.143 | 9.5% | 24.4% |
+| P_star | 1.5% | 0.229 | 0.576 | 4.8% | 9.1% |
+
+### Thermal equilibrium
+
+Continued runs (production mesh). Imbalance: (in - out) / in over a
+15-cycle window; closure: (in - out - stored) / in. Drift: value over the last
+15 cycles relative to the v1 value, +- one standard error.
+
+| Re | L0/d | H/d | Status | v1 cycles | End | Imbalance v1 | Imbalance end | Closure | Nu_avg drift | Nu_0 drift | P* drift |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 100 | 5 | 2 | not equilibrated (cap) | 23 | 150 | 32.0% | 10.6% | 0.12% | -15.8% +- 0.5% | -8.5% +- 0.4% | -0.0% +- 0.0% |
+| 100 | 5 | 12 | equilibrated | 15 | 147 | 100.0% | 0.4% | 0.09% | -34.6% +- 1.5% | -43.9% +- 1.5% | 2.1% +- 0.5% |
+| 100 | 30 | 2 | equilibrated | 15 | 21 | 2.4% | 2.6% | 0.06% | 0.0% +- 0.1% | -0.0% +- 0.0% | -0.0% +- 0.0% |
+| 100 | 30 | 12 | equilibrated | 30 | 40 | -22.3% | 2.2% | 0.04% | -1.2% +- 2.4% | -1.9% +- 4.3% | -0.3% +- 1.0% |
+| 1000 | 5 | 2 | not equilibrated (cap) | 30 | 150 | 77.2% | 27.4% | 0.08% | -33.8% +- 2.8% | -36.3% +- 4.6% | 0.4% +- 3.1% |
+| 1000 | 5 | 12 | equilibrated | 30 | 103 | 99.1% | 1.9% | 0.01% | 19.2% +- 11.9% | 25.7% +- 14.6% | -6.6% +- 5.2% |
+| 1000 | 30 | 2 | balanced at v1 | 28 | 28 | 0.9% | 0.2% | 0.07% | 0.0% +- 0.3% | 0.0% +- 0.9% | 0.0% +- 0.9% |
+| 1000 | 30 | 12 | balanced at v1 | 30 | 30 | 2.1% | 2.1% | 0.03% | 0.0% +- 5.8% | 0.0% +- 7.6% | 0.0% +- 2.9% |
+| 316.2 | 17.5 | 7 | equilibrated | 30 | 42 | 12.0% | 1.2% | 0.09% | -4.1% +- 4.2% | -3.2% +- 6.5% | -4.2% +- 4.8% |
+| 1000 | 8.75 | 4.75 | equilibrated | 30 | 122 | 58.7% | 2.0% | 0.13% | -6.1% +- 0.8% | -6.4% +- 2.0% | -1.7% +- 1.3% |
+| 1000 | 16.25 | 3.75 | equilibrated | 20 | 51 | 22.7% | 2.5% | 0.08% | -12.5% +- 3.7% | -27.5% +- 8.1% | 8.7% +- 3.2% |
+| 1000 | 20 | 2.75 | equilibrated | 29 | 42 | 9.5% | 3.0% | 0.07% | 1.8% +- 0.9% | 10.5% +- 4.8% | -3.9% +- 1.4% |
+| 1000 | 28.75 | 2 | balanced at v1 | 30 | 30 | 1.1% | 1.1% | 0.08% | 0.0% +- 0.4% | 0.0% +- 2.3% | 0.0% +- 0.6% |
+| 446.7 | 10.62 | 6 | not equilibrated (interrupted) | 30 | 84 | 51.1% | 8.8% | 0.13% | -3.1% +- 1.3% | -1.7% +- 2.5% | -1.7% +- 1.1% |
+| 188.4 | 13.12 | 6.25 | not equilibrated (interrupted) | 30 | 64 | 39.8% | 10.3% | 0.12% | -4.5% +- 0.9% | -6.4% +- 2.1% | -0.0% +- 0.4% |
+
+Equilibration model ln(y_eq / y_v1) = b × imbalance (through the origin):
+
+| Output | b | s.e. | R^2 | Residual s.d. |
+|---|---|---|---|---|
+| Nu_avg | -0.203 | 0.076 | 0.17 | 0.144 |
+| Nu_0 | -0.242 | 0.101 | 0.16 | 0.191 |
+| P_star | -0.015 | 0.018 | 0.02 | 0.033 |
+
+### Surrogates and fronts: v1, corrected targets, input-dependent noise
+
+| Variant | R^2 Nu_avg | R^2 Nu_0 | R^2 P* | Coverage Nu_avg | Coverage Nu_0 | Coverage P* | Nu(x) error | Front (b) likely points | Median H/d | Median L0/d | Spacing optimum H/d | Re exponent | Checks (a) | Checks (b) |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| v1 | 0.968 | 0.884 | 0.779 | 75% | 100% | 75% | 5.7% | 129 | 5.75 | 11.25 | 5.50 [5.25, 6.00] | 0.538 | 3 of 4 | 3 of 4 |
+| equilibrium corrected | 0.968 | 0.893 | 0.771 | 62% | 75% | 75% | 8.2% | 99 | 5.50 | 12.50 | 5.50 [5.00, 6.00] | 0.544 | 2 of 4 | 3 of 4 |
+| hetero | 0.967 | 0.885 | 0.784 | 75% | 100% | 75% | 5.7% | 135 | 5.75 | 11.88 | 5.50 [5.25, 6.00] | 0.538 | 3 of 4 | 3 of 4 |
+
+R^2 noise ceiling from the holdout runs' own sampling error: Nu_avg
+0.997, Nu_0 0.995, P* 0.996.
+Largest change of the probability of Pareto optimality against v1:
+equilibrium corrected 0.37 (front a) and 0.54 (front b); 
+hetero 0.22 (front a) and 0.17 (front b).
+
 ## E0: verification
 
 Channel check: Nu_Dh = 7.541 and 7.541 at
